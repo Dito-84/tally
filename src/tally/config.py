@@ -21,9 +21,9 @@ class Settings:
     alert_topic_arn: str
     simplefin_param: str
     timezone: str = "America/New_York"
-    initial_backfill_days: int = 60
+    initial_backfill_days: int = 44
     overlap_days: int = 10
-    max_window_days: int = 90
+    max_window_days: int = 44
     recurring_lookback_months: int = 6
     monthly_budget: Decimal | None = None
     large_txn_threshold: Decimal | None = None
@@ -38,9 +38,9 @@ class Settings:
             alert_topic_arn=env["ALERT_TOPIC_ARN"],
             simplefin_param=env["SIMPLEFIN_PARAM"],
             timezone=env.get("LOCAL_TIMEZONE", "America/New_York"),
-            initial_backfill_days=int(env.get("INITIAL_BACKFILL_DAYS", "60")),
+            initial_backfill_days=int(env.get("INITIAL_BACKFILL_DAYS", "44")),
             overlap_days=int(env.get("OVERLAP_DAYS", "10")),
-            max_window_days=int(env.get("MAX_WINDOW_DAYS", "90")),
+            max_window_days=int(env.get("MAX_WINDOW_DAYS", "44")),
             recurring_lookback_months=int(env.get("RECURRING_LOOKBACK_MONTHS", "6")),
             monthly_budget=_optional_decimal("MONTHLY_BUDGET"),
             large_txn_threshold=_optional_decimal("LARGE_TXN_THRESHOLD"),
