@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:        # manual run = gitleaks scans the ENTIRE history
+  schedule:
+    - cron: "17 9 * * 1"    # weekly full-history secret scan (Mondays)
 
 permissions:
   contents: read
