@@ -20,7 +20,7 @@ import streamlit as st  # noqa: E402
 
 from tally.alerts import month_spend  # noqa: E402
 from tally.categorize import CATEGORIES, NON_SPENDING, Rule  # noqa: E402
-from tally.report import merchant_breakdown  # noqa: E402
+from tally.report import account_label, merchant_breakdown  # noqa: E402
 from tally.repository import Repository  # noqa: E402
 
 TABLE = os.environ.get("TALLY_TABLE", "tally")
@@ -44,26 +44,47 @@ months = [f"{(_idx - i) // 12:04d}-{(_idx - i) % 12 + 1:02d}" for i in range(12)
 month = st.sidebar.selectbox("Month", months)
 items = repo.query_month(month)
 
+# ---- Accounts: click one to see only its activity (click it again, or "All accounts", to clear)
+accounts = repo.list_accounts()
+labels = {a["account_id"]: account_label(a) for a in accounts}
+selected_acct = st.session_state.get("acct")
+if selected_acct not in labels:
+    selected_acct = None
+
+with st.sidebar:
+    st.subheader("Accounts")
+    st.caption("Click an account to see only its transactions.")
+    if st.button("All accounts", key="acct_all", use_container_width=True,
+                 type="primary" if selected_acct is None else "secondary"):
+        st.session_state["acct"] = None
+        st.rerun()
+    for a in accounts:
+        acct_id = a["account_id"]
+        bal = Decimal(str(a.get("available_balance", a["balance"])))
+        if st.button(f"{labels[acct_id]}  \n**${bal:,.2f}**", key=f"acct_{acct_id}", use_container_width=True,
+                     type="primary" if acct_id == selected_acct else "secondary"):
+            st.session_state["acct"] = None if acct_id == selected_acct else acct_id
+            st.rerun()
+
+if selected_acct:
+    items = [i for i in items if i.get("account_id") == selected_acct]
+    st.info(f"Showing **{labels[selected_acct]}** only. Click it again in the sidebar, or *All accounts*, to clear.")
+
 # ---- KPIs
 spent = month_spend(items)
 c1, c2, c3 = st.columns(3)
 c1.metric("Spent", f"${spent:,.2f}")
-if BUDGET > 0:
+if BUDGET > 0 and not selected_acct:  # the budget covers all accounts together
     c2.metric("Budget left", f"${BUDGET - spent:,.2f}")
 c3.metric("Transactions", len(items))
 
-with st.sidebar:
-    st.subheader("Balances")
-    for a in repo.list_accounts():
-        bal = a.get("available_balance", a["balance"])
-        st.metric(f"{a.get('org_name', '')} {a['name']}".strip(), f"${Decimal(str(bal)):,.2f}")
-
 if not items:
-    st.info("No transactions for this month yet.")
+    st.info("No transactions for this account this month." if selected_acct else "No transactions for this month yet.")
     st.stop()
 
 df = pd.DataFrame(items)
 df["amount"] = df["amount"].astype(float)
+df["account"] = df["account_id"].map(labels).fillna(df["account_id"])
 df = df.sort_values("local_date", ascending=False)
 
 # ---- Spending by category (click a bar to drill into it)
@@ -104,8 +125,8 @@ if selected_cat:
 
 # ---- Transactions, with editable category
 st.subheader(f"Transactions: {selected_cat}" if selected_cat else "Transactions")
-view = df[["local_date", "merchant", "description", "amount", "category", "category_source", "pending",
-           "account_id", "txn_id"]].reset_index(drop=True)
+view = df[["local_date", "account", "merchant", "description", "amount", "category", "category_source",
+           "pending", "account_id", "txn_id"]].reset_index(drop=True)
 edited = st.data_editor(
     view,
     column_config={
