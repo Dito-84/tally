@@ -5,6 +5,7 @@ transactions, categorizes them, detects subscriptions and bills, and emails you 
 needs attention. It runs on AWS for about **$1.50/month**, SimpleFIN included.
 
 - **Pre-launch review:** [`docs/review-2026-12-03.md`](docs/review-2026-12-03.md): bug checks, security and compliance audit.
+- **Secrets audit:** [`docs/security-audit-2026-12-03.md`](docs/security-audit-2026-12-03.md): codebase and full-history scan, prevention controls.
 - **Design and decisions:** [`docs/architecture.md`](docs/architecture.md): ADRs, data
   model, Well-Architected review, costs, risks.
 - **Stack:** EventBridge Scheduler → Lambda (Python 3.12, arm64) → DynamoDB + S3, with SNS
