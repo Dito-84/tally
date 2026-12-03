@@ -20,7 +20,7 @@ Parameters:
   MonthlyBudget:
     Type: String
     Default: "0"
-    Description: Monthly spending budget in dollars; 0 disables the over-budget alert.
+    Description: Fallback overall monthly budget in dollars, used only if no Overall budget is set in the dashboard; 0 = none.
   LargeTxnThreshold:
     Type: String
     Default: "100"

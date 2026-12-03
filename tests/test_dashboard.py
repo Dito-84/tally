@@ -82,3 +82,21 @@ def test_clicking_an_account_filters_to_its_transactions(seeded):
     at.button(key="acct_ACT-1").click().run()
     at.button(key="acct_all").click().run()
     assert _metric(at, "Transactions") == "4"
+
+
+def test_set_and_remove_a_budget_from_the_sidebar(seeded):
+    at = AppTest.from_file(APP, default_timeout=30)
+    at.run()
+    at.sidebar.selectbox[0].set_value(seeded).run()
+    assert not any(h.value == "Budgets" for h in at.subheader)
+
+    at.selectbox(key="budget_for").set_value("Groceries").run()
+    at.number_input(key="budget_amt_Groceries").set_value(20.0).run()
+    at.button(key="budget_save").click().run()
+    assert not at.exception, at.exception
+    assert any(h.value == "Budgets" for h in at.subheader)
+    bars = at.get("progress")
+    assert len(bars) == 1 and "Groceries" in bars[0].proto.text and "(87%)" in bars[0].proto.text
+
+    at.button(key="budget_remove").click().run()
+    assert not at.get("progress")
