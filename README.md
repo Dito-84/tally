@@ -59,6 +59,9 @@ make dashboard                    # http://localhost:8501
 - **Alerts** arrive by email for sync failures, bank-connection problems, charges at or above
   `LargeTxnThreshold`, going over `MonthlyBudget`, balances under `LowBalanceThreshold`, and
   newly detected recurring charges. Quiet days send nothing.
+- **See one account:** click it under *Accounts* in the sidebar; the totals, chart and
+  transactions then cover only that account. Click it again (or *All accounts*) to clear. The
+  transactions table also has an *account* column.
 - **Drill into a category:** click its bar in *Spending by category* to see that category's
   merchants and transactions; click empty space to clear.
 - **Fix a category** in the dashboard's transaction table (tip: click the *Uncategorized* bar
