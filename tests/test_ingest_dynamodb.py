@@ -114,7 +114,7 @@ def test_pending_that_posts_under_new_id_is_replaced(repo):
     posted = account_set(transactions=[
         {"id": "T1", "posted": NOW_TS - 3600, "amount": "-17.38", "description": "WAL-MART #1482"},
         {"id": "T2-POSTED", "posted": NOW_TS, "amount": "-6.50", "description": "STARBUCKS STORE 123"},
-        {"id": "T3", "posted": NOW_TS - 2 * DAY, "amount": "1200.00", "description": "PLEAT LAUNDRY PAYROLL"},
+        {"id": "T3", "posted": NOW_TS - 2 * DAY, "amount": "1200.00", "description": "ACME CORP PAYROLL"},
     ])
     svc, *_ = _service(repo, [first, posted])
     svc.run(NOW)

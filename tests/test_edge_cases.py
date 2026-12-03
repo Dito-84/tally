@@ -173,13 +173,13 @@ def test_credit_cards_never_trigger_low_balance():
 def test_apply_rules_to_history_keeps_manual_edits(repo):  # noqa: F811
     svc, *_ = _service(repo, [account_set()])
     svc.run(NOW)
-    repo.set_category("ACT-1", "T2", "Business (Pleat)")  # STARBUCKS, manual
+    repo.set_category("ACT-1", "T2", "Shopping")  # STARBUCKS, manual
     rules = [Rule("WAL-MART", "Household", 1), Rule("STARBUCKS", "Groceries", 1)]
     changed = repo.apply_rules_to_history(["2026-11"], rules)
     items = {i["txn_id"]: i for i in repo.query_month("2026-11")}
     assert changed == 1
     assert items["T1"]["category"] == "Household"
-    assert items["T2"]["category"] == "Business (Pleat)"
+    assert items["T2"]["category"] == "Shopping"
 
 
 def test_biweekly_and_same_day_double_charges():
