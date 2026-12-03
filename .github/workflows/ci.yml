@@ -19,7 +19,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -e ".[dev]"
+      - run: pip install -e ".[dev,dashboard]"
       - run: ruff check src tests scripts
       - run: cfn-lint template.yaml
       - run: pytest
