@@ -1,0 +1,180 @@
+"""The daily ingest pipeline, with dependencies injected so it can be tested without AWS."""
+
+from __future__ import annotations
+
+import json
+import logging
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
+from typing import Any, Protocol
+from zoneinfo import ZoneInfo
+
+from . import metrics
+from .alerts import DigestInput, build_digest, month_spend
+from .categorize import categorize
+from .config import Settings
+from .models import ProviderError, normalize_merchant, parse_account_set
+from .recurring import Charge, detect_recurring
+from .repository import Repository
+
+log = logging.getLogger(__name__)
+DAY = 86_400
+
+
+class Provider(Protocol):
+    def get_accounts(self, start_ts: int, end_ts: int, include_pending: bool = True) -> dict: ...
+
+
+class RawStore(Protocol):
+    def put(self, key: str, body: bytes) -> None: ...
+
+
+class Notifier(Protocol):
+    def publish(self, subject: str, body: str) -> None: ...
+
+
+class FatalProviderError(Exception):
+    """The provider reported a general (non-partial) error; the run must fail."""
+
+
+@dataclass
+class RunSummary:
+    window_start: int
+    window_end: int
+    accounts: int
+    transactions_seen: int
+    new_transactions: int
+    stale_pending_removed: int
+    recurring: int
+    new_recurring: int
+    provider_errors: int
+    alert_sent: bool
+
+    def as_dict(self) -> dict[str, Any]:
+        return self.__dict__.copy()
+
+
+def compute_window(now_ts: int, last_success_ts: int | None, s: Settings) -> tuple[int, int]:
+    """Fetch window: backfill on first run, else re-fetch an overlap, capped at max_window_days."""
+    if last_success_ts is None:
+        start = now_ts - s.initial_backfill_days * DAY
+    else:
+        start = max(last_success_ts - s.overlap_days * DAY, now_ts - s.max_window_days * DAY)
+    return start, now_ts + DAY  # end-date is exclusive; +1 day covers clock skew
+
+
+def _months_back(today: date, n: int) -> list[str]:
+    months, y, m = [], today.year, today.month
+    for _ in range(n):
+        months.append(f"{y:04d}-{m:02d}")
+        y, m = (y - 1, 12) if m == 1 else (y, m - 1)
+    return months
+
+
+class IngestService:
+    def __init__(self, settings: Settings, provider: Provider, repo: Repository,
+                 raw_store: RawStore, notifier: Notifier):
+        self.s, self.provider, self.repo, self.raw, self.notifier = settings, provider, repo, raw_store, notifier
+
+    def run(self, now: datetime | None = None) -> RunSummary:
+        now = now or datetime.now(UTC)
+        now_ts = int(now.timestamp())
+        today = now.astimezone(ZoneInfo(self.s.timezone)).date()
+
+        state = self.repo.get_sync_state()
+        start, end = compute_window(now_ts, state.last_success_ts, self.s)
+        log.info("fetching window %s..%s", start, end)
+
+        payload = self.provider.get_accounts(start, end, include_pending=True)
+
+        # Bronze: land the untouched response before any parsing, so every run is replayable.
+        key = f"raw/simplefin/dt={today.isoformat()}/run={now_ts}.json"
+        self.raw.put(key, json.dumps(payload, separators=(",", ":")).encode())
+
+        accounts, txns, errors = parse_account_set(payload)
+        fatal = [e for e in errors if e.is_fatal]
+        if fatal:
+            raise FatalProviderError("; ".join(f"{e.code}: {e.msg}" for e in fatal))
+
+        for a in accounts:
+            self.repo.upsert_account(a)
+
+        rules = self.repo.list_user_rules()
+        new_posted: list[dict] = []
+        new_count = 0
+        fetched_ids: dict[str, set[str]] = {}
+        for t in txns:
+            fetched_ids.setdefault(t.account_id, set()).add(t.txn_id)
+            day = t.local_date(self.s.timezone, fallback_ts=now_ts)
+            merchant = normalize_merchant(t.description)
+            category, source = categorize(t.description, t.amount, rules)
+            if self.repo.upsert_transaction(t, day, merchant, category, source):
+                new_count += 1
+                if not t.pending:
+                    new_posted.append({"merchant": merchant, "amount": t.amount, "local_date": day.isoformat()})
+
+        removed = self._reconcile_pending(accounts, fetched_ids, errors)
+
+        # Recurring detection over the lookback window (GSI1 month partitions).
+        history: list[dict] = []
+        for month in _months_back(today, self.s.recurring_lookback_months):
+            history.extend(self.repo.query_month(month))
+        charges = [
+            Charge(date.fromisoformat(i["local_date"]), i["merchant"], i["amount"])
+            for i in history if not i.get("pending")
+        ]
+        recurring = detect_recurring(charges, today)
+        previously_known = set(self.repo.list_recurring())
+        new_recurring = [r for r in recurring if r.merchant not in previously_known]
+        self.repo.replace_recurring(recurring)
+
+        this_month = [i for i in history if i["local_date"].startswith(f"{today:%Y-%m}")]
+        digest = build_digest(
+            DigestInput(
+                month_label=f"{today:%B %Y}",
+                month_spend=month_spend(this_month),
+                monthly_budget=self.s.monthly_budget,
+                large_threshold=self.s.large_txn_threshold,
+                low_balance_threshold=self.s.low_balance_threshold,
+                new_posted=new_posted,
+                accounts=accounts,
+                new_recurring=new_recurring,
+                errors=errors,
+            )
+        )
+        if digest:
+            self.notifier.publish(*digest)
+
+        summary = RunSummary(
+            window_start=start, window_end=end, accounts=len(accounts), transactions_seen=len(txns),
+            new_transactions=new_count, stale_pending_removed=removed, recurring=len(recurring),
+            new_recurring=len(new_recurring), provider_errors=len(errors), alert_sent=bool(digest),
+        )
+        self.repo.put_sync_state(now_ts, summary.as_dict())
+        metrics.emit({
+            "SyncSucceeded": 1, "TransactionsSeen": len(txns),
+            "NewTransactions": new_count, "ProviderErrors": len(errors),
+        })
+        log.info("run complete %s", summary.as_dict())
+        return summary
+
+    def _reconcile_pending(self, accounts, fetched_ids: dict[str, set[str]],
+                           errors: list[ProviderError]) -> int:
+        """Delete stored pending items the provider no longer returns.
+
+        Skipped for any account with an error this run, so a broken connection can't wipe data.
+        Assumes the fetch window covers all live pending items (true: overlap >= pending lifetime).
+        """
+        errored = {e.account_id for e in errors if e.account_id}
+        errored_conns = {e.conn_id for e in errors if e.conn_id}
+        if errored_conns:
+            return 0  # can't map conn->accounts safely from errors alone; be conservative
+        removed = 0
+        for a in accounts:
+            if a.account_id in errored:
+                continue
+            stale = self.repo.list_pending_ids(a.account_id) - fetched_ids.get(a.account_id, set())
+            for txn_id in stale:
+                self.repo.delete_transaction(a.account_id, txn_id)
+                removed += 1
+        return removed

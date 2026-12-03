@@ -1,0 +1,168 @@
+"""DynamoDB single-table access. See docs/architecture.md §4 for the data model."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+from typing import Any
+
+from boto3.dynamodb.conditions import Attr, Key
+
+from .categorize import Rule
+from .models import Account, Transaction
+from .recurring import RecurringCharge
+
+
+@dataclass(frozen=True)
+class SyncState:
+    last_success_ts: int | None
+
+
+def month_key(day: date) -> str:
+    return f"MONTH#{day:%Y-%m}"
+
+
+class Repository:
+    def __init__(self, table: Any):
+        self._t = table
+
+    # --- helpers -------------------------------------------------------------
+    def _query_all(self, **kwargs) -> Iterator[dict]:
+        while True:
+            page = self._t.query(**kwargs)
+            yield from page.get("Items", [])
+            if "LastEvaluatedKey" not in page:
+                return
+            kwargs["ExclusiveStartKey"] = page["LastEvaluatedKey"]
+
+    # --- sync state ----------------------------------------------------------
+    def get_sync_state(self) -> SyncState:
+        item = self._t.get_item(Key={"PK": "SYNC", "SK": "STATE"}).get("Item")
+        ts = item.get("last_success_ts") if item else None
+        return SyncState(last_success_ts=int(ts) if ts is not None else None)
+
+    def put_sync_state(self, last_success_ts: int, summary: dict) -> None:
+        self._t.put_item(
+            Item={"PK": "SYNC", "SK": "STATE", "last_success_ts": last_success_ts, "last_summary": summary}
+        )
+
+    # --- accounts ------------------------------------------------------------
+    def upsert_account(self, a: Account) -> None:
+        item = {
+            "PK": "ACCOUNTS", "SK": f"ACCT#{a.account_id}", "type": "account",
+            "account_id": a.account_id, "name": a.name, "org_name": a.org_name,
+            "currency": a.currency, "balance": a.balance, "balance_date": a.balance_date,
+        }
+        if a.available_balance is not None:
+            item["available_balance"] = a.available_balance
+        self._t.put_item(Item=item)
+
+    def list_accounts(self) -> list[dict]:
+        return list(self._query_all(KeyConditionExpression=Key("PK").eq("ACCOUNTS")))
+
+    # --- transactions --------------------------------------------------------
+    def upsert_transaction(
+        self, t: Transaction, local_day: date, merchant: str, category: str, category_source: str
+    ) -> bool:
+        """Idempotent upsert. Returns True if the item did not exist before.
+
+        Provider-owned fields are always refreshed (a pending charge can change amount or
+        date when it posts). Category fields are set only if absent, so manual edits stick.
+        """
+        always = {
+            "type": "txn", "account_id": t.account_id, "txn_id": t.txn_id,
+            "posted_ts": t.posted_ts, "local_date": local_day.isoformat(), "amount": t.amount,
+            "description": t.description, "merchant": merchant, "pending": t.pending,
+            "GSI1PK": month_key(local_day),
+            "GSI1SK": f"{local_day.isoformat()}#{t.account_id}#{t.txn_id}",
+            "GSI2PK": f"MERCH#{merchant}", "GSI2SK": local_day.isoformat(),
+        }
+        only_if_absent = {"category": category, "category_source": category_source}
+        # Placeholders for every attribute name, so DynamoDB reserved words never bite.
+        names: dict[str, str] = {}
+        values: dict[str, Any] = {}
+        clauses: list[str] = []
+        for i, (attr, val) in enumerate({**always, **only_if_absent}.items()):
+            names[f"#a{i}"], values[f":v{i}"] = attr, val
+            if attr in only_if_absent:
+                clauses.append(f"#a{i} = if_not_exists(#a{i}, :v{i})")
+            else:
+                clauses.append(f"#a{i} = :v{i}")
+        resp = self._t.update_item(
+            Key={"PK": f"ACCT#{t.account_id}", "SK": f"TXN#{t.txn_id}"},
+            UpdateExpression="SET " + ", ".join(clauses),
+            ExpressionAttributeNames=names,
+            ExpressionAttributeValues=values,
+            ReturnValues="ALL_OLD",  # empty when the item is new
+        )
+        return not resp.get("Attributes")
+
+    def list_pending_ids(self, account_id: str) -> set[str]:
+        items = self._query_all(
+            KeyConditionExpression=Key("PK").eq(f"ACCT#{account_id}") & Key("SK").begins_with("TXN#"),
+            FilterExpression=Attr("pending").eq(True),
+            ProjectionExpression="#id",
+            ExpressionAttributeNames={"#id": "txn_id"},
+        )
+        return {i["txn_id"] for i in items}
+
+    def delete_transaction(self, account_id: str, txn_id: str) -> None:
+        self._t.delete_item(Key={"PK": f"ACCT#{account_id}", "SK": f"TXN#{txn_id}"})
+
+    def query_month(self, month: str) -> list[dict]:
+        """month is 'YYYY-MM'."""
+        return list(
+            self._query_all(IndexName="GSI1", KeyConditionExpression=Key("GSI1PK").eq(f"MONTH#{month}"))
+        )
+
+    def set_category(self, account_id: str, txn_id: str, category: str) -> None:
+        self._t.update_item(
+            Key={"PK": f"ACCT#{account_id}", "SK": f"TXN#{txn_id}"},
+            UpdateExpression="SET #c = :c, #s = :s",
+            ConditionExpression=Attr("PK").exists(),
+            ExpressionAttributeNames={"#c": "category", "#s": "category_source"},
+            ExpressionAttributeValues={":c": category, ":s": "manual"},
+        )
+
+    # --- rules ---------------------------------------------------------------
+    def list_user_rules(self) -> list[Rule]:
+        items = self._query_all(KeyConditionExpression=Key("PK").eq("RULES"))
+        return [Rule(i["pattern"], i["category"], int(i.get("priority", 100))) for i in items]
+
+    def put_user_rule(self, rule: Rule) -> None:
+        self._t.put_item(
+            Item={
+                "PK": "RULES", "SK": f"RULE#{rule.priority:04d}#{rule.key}",
+                "pattern": rule.pattern, "category": rule.category, "priority": rule.priority,
+            }
+        )
+
+    # --- recurring -----------------------------------------------------------
+    def list_recurring(self) -> dict[str, dict]:
+        items = self._query_all(KeyConditionExpression=Key("PK").eq("RECUR"))
+        return {i["merchant"]: i for i in items}
+
+    def replace_recurring(self, charges: list[RecurringCharge]) -> None:
+        existing = self.list_recurring()
+        keep = {c.merchant for c in charges}
+        with self._t.batch_writer() as batch:
+            for merchant in existing.keys() - keep:
+                batch.delete_item(Key={"PK": "RECUR", "SK": f"MERCH#{merchant}"})
+            for c in charges:
+                batch.put_item(
+                    Item={
+                        "PK": "RECUR", "SK": f"MERCH#{c.merchant}", "merchant": c.merchant,
+                        "cadence": c.cadence, "typical_amount": c.typical_amount,
+                        "occurrences": c.occurrences, "last_date": c.last_date.isoformat(),
+                        "next_expected": c.next_expected.isoformat(),
+                        "first_detected": existing.get(c.merchant, {}).get(
+                            "first_detected", date.today().isoformat()
+                        ),
+                    }
+                )
+
+
+def to_decimal(value: Any) -> Decimal:
+    return value if isinstance(value, Decimal) else Decimal(str(value))
