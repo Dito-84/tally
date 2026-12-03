@@ -19,6 +19,7 @@ import pandas as pd  # noqa: E402
 import streamlit as st  # noqa: E402
 
 from tally.alerts import month_spend  # noqa: E402
+from tally.budgets import OVERALL, budget_statuses  # noqa: E402
 from tally.categorize import CATEGORIES, NON_SPENDING, Rule  # noqa: E402
 from tally.report import account_label, merchant_breakdown  # noqa: E402
 from tally.repository import Repository  # noqa: E402
@@ -26,7 +27,6 @@ from tally.repository import Repository  # noqa: E402
 TABLE = os.environ.get("TALLY_TABLE", "tally")
 PROFILE = os.environ.get("AWS_PROFILE")
 REGION = os.environ.get("AWS_REGION", "us-east-1")
-BUDGET = Decimal(os.environ.get("TALLY_BUDGET", "0"))
 
 
 @st.cache_resource
@@ -66,6 +66,27 @@ with st.sidebar:
             st.session_state["acct"] = None if acct_id == selected_acct else acct_id
             st.rerun()
 
+# ---- Budget editor (monthly limits; emails at 80% and when over, once each per month)
+budgets = repo.list_budgets()
+with st.sidebar.expander("Budgets"):
+    st.caption("Monthly limits for all accounts together. You get one email at 80% and one if you go over.")
+    choice = st.selectbox("Budget for", ["Overall"] + [c for c in CATEGORIES if c not in NON_SPENDING],
+                          key="budget_for")
+    budget_key = OVERALL if choice == "Overall" else choice
+    current = budgets.get(budget_key)
+    amount = st.number_input("Monthly limit ($)", min_value=0.0, step=10.0, format="%.2f",
+                             value=float(current) if current else 0.0, key=f"budget_amt_{budget_key}")
+    b1, b2 = st.columns(2)
+    if b1.button("Save", key="budget_save", use_container_width=True):
+        if amount > 0:
+            repo.put_budget(budget_key, Decimal(str(amount)).quantize(Decimal("0.01")))
+            st.rerun()
+        st.warning("Enter an amount above $0.")
+    if current and b2.button("Remove", key="budget_remove", use_container_width=True):
+        repo.delete_budget(budget_key)
+        st.rerun()
+
+all_items = items  # budgets always cover every account
 if selected_acct:
     items = [i for i in items if i.get("account_id") == selected_acct]
     st.info(f"Showing **{labels[selected_acct]}** only. Click it again in the sidebar, or *All accounts*, to clear.")
@@ -74,9 +95,24 @@ if selected_acct:
 spent = month_spend(items)
 c1, c2, c3 = st.columns(3)
 c1.metric("Spent", f"${spent:,.2f}")
-if BUDGET > 0 and not selected_acct:  # the budget covers all accounts together
-    c2.metric("Budget left", f"${BUDGET - spent:,.2f}")
+if OVERALL in budgets and not selected_acct:  # the budget covers all accounts together
+    c2.metric("Budget left", f"${budgets[OVERALL] - spent:,.2f}")
 c3.metric("Transactions", len(items))
+
+# ---- Budget progress
+statuses = budget_statuses(budgets, all_items, month, today)
+if statuses:
+    st.subheader("Budgets")
+    if selected_acct:
+        st.caption("Budgets cover all accounts together, so these bars ignore the account filter.")
+    for s in statuses:
+        state = {100: "Over", 80: "Close"}.get(s.level, "OK")
+        left, right = st.columns([3, 2])
+        left.progress(min(float(s.spent / s.limit), 1.0),
+                      text=f"**{s.label}** · {state}: ${s.spent:,.2f} of ${s.limit:,.2f} ({s.pct}%)")
+        right.caption(f"${max(s.remaining, 0):,.2f} left · {s.pace_note}")
+elif not budgets:
+    st.caption("No budgets yet. Add one under **Budgets** in the sidebar.")
 
 if not items:
     st.info("No transactions for this account this month." if selected_acct else "No transactions for this month yet.")

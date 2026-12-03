@@ -177,6 +177,20 @@ class Repository:
         """Called only after the email is published, so a failed send is retried next run."""
         self._t.put_item(Item={"PK": "ALERT", "SK": f"{kind}#{period}"})
 
+    # --- budgets -------------------------------------------------------------
+    def list_budgets(self) -> dict[str, Decimal]:
+        """{category or budgets.OVERALL: monthly limit in dollars}."""
+        items = self._query_all(KeyConditionExpression=Key("PK").eq("BUDGETS"))
+        return {i["key"]: to_decimal(i["amount"]) for i in items}
+
+    def put_budget(self, key: str, amount: Decimal) -> None:
+        if amount <= 0:
+            raise ValueError("budget must be greater than zero")
+        self._t.put_item(Item={"PK": "BUDGETS", "SK": f"BUDGET#{key}", "key": key, "amount": amount})
+
+    def delete_budget(self, key: str) -> None:
+        self._t.delete_item(Key={"PK": "BUDGETS", "SK": f"BUDGET#{key}"})
+
     # --- rules ---------------------------------------------------------------
     def list_user_rules(self) -> list[Rule]:
         items = self._query_all(KeyConditionExpression=Key("PK").eq("RULES"))

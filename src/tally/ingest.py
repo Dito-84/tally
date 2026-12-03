@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 
 from . import metrics
 from .alerts import DigestInput, build_digest, month_spend
+from .budgets import OVERALL, budget_statuses, due_alerts, thresholds_up_to
 from .categorize import categorize
 from .config import Settings
 from .models import ProviderError, normalize_merchant, parse_account_set
@@ -147,16 +148,24 @@ class IngestService:
 
         this_month = [i for i in history if i["local_date"].startswith(f"{today:%Y-%m}")]
         spent = month_spend(this_month)
-        over_budget = self.s.monthly_budget is not None and spent > self.s.monthly_budget
-        # Over-budget is emailed once per month, not every day for the rest of the month.
+
+        # Budgets come from the dashboard (DynamoDB). The MonthlyBudget deploy parameter is the
+        # fallback for the overall budget. Each budget emails at most once per month per
+        # threshold (80%, 100%), so a bad week doesn't mean a daily nag.
         budget_period = f"{today:%Y-%m}"
-        alert_over_budget = over_budget and not self.repo.alert_sent("over-budget", budget_period)
+        budgets = self.repo.list_budgets()
+        if OVERALL not in budgets and self.s.monthly_budget is not None:
+            budgets[OVERALL] = self.s.monthly_budget
+        statuses = budget_statuses(budgets, this_month, budget_period, today)
+        sent = {(s.key, s.level) for s in statuses
+                if s.level and self.repo.alert_sent(f"budget{s.level}:{s.key}", budget_period)}
+        budget_alerts = due_alerts(statuses, sent)
         digest = build_digest(
             DigestInput(
                 month_label=f"{today:%B %Y}",
                 month_spend=spent,
-                alert_over_budget=alert_over_budget,
-                monthly_budget=self.s.monthly_budget,
+                budget_alerts=budget_alerts,
+                monthly_budget=budgets.get(OVERALL),
                 large_threshold=self.s.large_txn_threshold,
                 low_balance_threshold=self.s.low_balance_threshold,
                 new_posted=new_posted,
@@ -167,8 +176,9 @@ class IngestService:
         )
         if digest:
             self.notifier.publish(*digest)
-            if alert_over_budget:
-                self.repo.mark_alert_sent("over-budget", budget_period)
+            for a in budget_alerts:  # marked only after a successful send, so a failed send retries
+                for t in thresholds_up_to(a.threshold):
+                    self.repo.mark_alert_sent(f"budget{t}:{a.status.key}", budget_period)
 
         summary = RunSummary(
             window_start=start, window_end=end, accounts=len(accounts), transactions_seen=len(txns),

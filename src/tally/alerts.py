@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from decimal import Decimal
 
+from .budgets import BudgetAlert
 from .categorize import NON_SPENDING
 from .models import Account, ProviderError
 from .recurring import RecurringCharge
@@ -21,7 +22,7 @@ class DigestInput:
     accounts: list[Account] = field(default_factory=list)
     new_recurring: list[RecurringCharge] = field(default_factory=list)
     errors: list[ProviderError] = field(default_factory=list)
-    alert_over_budget: bool = True  # False once this month's over-budget email went out
+    budget_alerts: list[BudgetAlert] = field(default_factory=list)  # only ones not yet sent this month
 
 
 def month_spend(items: list[dict]) -> Decimal:
@@ -78,12 +79,18 @@ def build_digest(d: DigestInput) -> tuple[str, str] | None:
             lines = [f"  - {t['local_date']}  {t['merchant']}  {_money(Decimal(str(t['amount'])))}" for t in large]
             sections.append(f"Charges of {_money(d.large_threshold)} or more:\n" + "\n".join(lines))
 
-    if d.alert_over_budget and d.monthly_budget is not None and d.month_spend > d.monthly_budget:
+    over = [a.status for a in d.budget_alerts if a.threshold >= 100]
+    near = [a.status for a in d.budget_alerts if a.threshold < 100]
+    if over:
         flags.append("over budget")
-        sections.append(
-            f"Over budget for {d.month_label}: spent {_money(d.month_spend)} of "
-            f"{_money(d.monthly_budget)} ({_money(d.month_spend - d.monthly_budget)} over)."
-        )
+        lines = [f"  - {s.label}: {_money(s.spent)} of {_money(s.limit)} ({_money(s.spent - s.limit)} over)"
+                 for s in over]
+        sections.append(f"Over budget for {d.month_label}:\n" + "\n".join(lines))
+    if near:
+        flags.append("budget at 80%")
+        lines = [f"  - {s.label}: {_money(s.spent)} of {_money(s.limit)} ({s.pct}%, {_money(s.remaining)} left)"
+                 for s in near]
+        sections.append(f"Approaching budget for {d.month_label}:\n" + "\n".join(lines))
 
     if d.low_balance_threshold is not None:
         low = [a for a in d.accounts if is_cash_account(a) and _spendable(a) < d.low_balance_threshold]
