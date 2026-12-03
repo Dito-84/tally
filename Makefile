@@ -35,6 +35,8 @@ build:
 LOCAL_CFG = --config-file samconfig.local.toml
 
 deploy-guided: build   ## first deploy: prompts for AlertEmail etc. and saves answers to samconfig.local.toml
+	@# SAM rejects a --config-file that doesn't exist, even with --guided; start with a minimal one.
+	@test -f samconfig.local.toml || printf 'version = 0.1\n' > samconfig.local.toml
 	sam deploy --guided $(LOCAL_CFG) --profile $(PROFILE) --region $(REGION)
 
 deploy: build
