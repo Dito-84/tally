@@ -43,6 +43,11 @@ def _r(priority: int, category: str, *patterns: str) -> list[Rule]:
 DEFAULT_RULES: tuple[Rule, ...] = tuple(
     # Specific before general: "UBER EATS" must win over "UBER".
     _r(10, "Dining", "UBER EATS", "UBEREATS", "DOORDASH", "GRUBHUB")
+    # Card payments appear twice (debit in checking, credit on the card). Both are transfers,
+    # or every card purchase would be counted as spending a second time.
+    + _r(15, "Transfers", "PAYMENT THANK YOU", "AUTOPAY", "AUTOMATIC PAYMENT", "CARD PAYMENT",
+         "CREDIT CARD PAYMENT", "EPAYMENT", "ONLINE PAYMENT", "PAYMENT - THANK YOU", "CAPITAL ONE MOBILE PMT",
+         "APPLECARD GSBANK PAYMENT", "AMEX EPAYMENT", "CHASE CREDIT CRD")
     + _r(20, "Transfers", "ZELLE", "VENMO", "CASH APP", "ONLINE TRANSFER", "TRANSFER TO", "TRANSFER FROM")
     + _r(30, "Groceries", "PUBLIX", "ALDI", "WINN-DIXIE", "WHOLE FOODS", "TRADER JOE", "SPROUTS",
          "WAL-MART", "WALMART", "WM SUPERCENTER", "TARGET", "COSTCO", "SAMS CLUB")

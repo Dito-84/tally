@@ -41,7 +41,6 @@ Globals:
     Architectures: [arm64]
     MemorySize: 256
     Timeout: 120
-    Tracing: PassThrough
 
 Resources:
   # ---------------------------------------------------------------- storage
@@ -56,7 +55,8 @@ Resources:
       PointInTimeRecoverySpecification:
         PointInTimeRecoveryEnabled: true
       SSESpecification:
-        SSEEnabled: false  # false = AWS-owned key (still encrypted at rest); see ADR-08
+        SSEEnabled: true
+        SSEType: KMS  # AWS-managed key aws/dynamodb: key use is logged in CloudTrail; see ADR-08
       AttributeDefinitions:
         - { AttributeName: PK, AttributeType: S }
         - { AttributeName: SK, AttributeType: S }
@@ -86,7 +86,8 @@ Resources:
     Properties:
       BucketEncryption:
         ServerSideEncryptionConfiguration:
-          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: "aws:kms" }  # AWS-managed key aws/s3
+            BucketKeyEnabled: true  # cuts KMS request costs to near zero
       PublicAccessBlockConfiguration:
         BlockPublicAcls: true
         BlockPublicPolicy: true
@@ -164,10 +165,27 @@ Resources:
           LOW_BALANCE_THRESHOLD: !Ref LowBalanceThreshold
           INITIAL_BACKFILL_DAYS: !Ref InitialBackfillDays
       Policies:
-        - DynamoDBCrudPolicy: { TableName: !Ref Table }
-        - S3WritePolicy: { BucketName: !Ref RawBucket }
+        # Least privilege, written out by hand: SAM's DynamoDBCrudPolicy and S3WritePolicy
+        # templates also grant Scan, PutObjectAcl and PutLifecycleConfiguration, none of which
+        # the function uses (the last would let it expire the raw history).
         - SNSPublishMessagePolicy: { TopicName: !GetAtt AlertTopic.TopicName }
         - Statement:
+            - Sid: TableReadWrite
+              Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem
+                - dynamodb:DeleteItem
+                - dynamodb:Query
+                - dynamodb:BatchWriteItem
+              Resource:
+                - !GetAtt Table.Arn
+                - !Sub "${Table.Arn}/index/*"
+            - Sid: WriteRawLandingZoneOnly
+              Effect: Allow
+              Action: s3:PutObject
+              Resource: !Sub "${RawBucket.Arn}/raw/*"
             - Sid: ReadSimpleFinSecret
               Effect: Allow
               Action: ssm:GetParameter
@@ -210,13 +228,16 @@ Resources:
   SyncHeartbeatAlarm:
     Type: AWS::CloudWatch::Alarm
     Properties:
-      AlarmDescription: No successful Tally sync in 2 days (catches a schedule that stopped firing).
+      AlarmDescription: No successful Tally sync in the last 24 hours (catches a schedule that stopped firing).
       Namespace: Tally
       MetricName: SyncSucceeded
       Dimensions: [{ Name: Service, Value: tally }]
       Statistic: Sum
-      Period: 86400
-      EvaluationPeriods: 2
+      # 24 x 1-hour periods: CloudWatch caps Period x EvaluationPeriods at one day for this alarm type.
+      # It fires only when all 24 hours had no success (missing data counts as breaching).
+      Period: 3600
+      EvaluationPeriods: 24
+      DatapointsToAlarm: 24
       Threshold: 1
       ComparisonOperator: LessThanThreshold
       TreatMissingData: breaching

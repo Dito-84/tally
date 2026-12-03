@@ -30,7 +30,7 @@ deals, not code), multi-user, moving money, investment tracking.
 |---|---|
 | Cost | < $5/month all-in, including the bank-data provider |
 | Security | Read-only bank access; no internet-facing endpoint exposing financial data; least-privilege IAM; encryption at rest and in transit |
-| Reliability | A missed sync is detected within 48 hours; any run can be replayed from raw data |
+| Reliability | A missed sync is detected within ~25 hours; any run can be replayed from raw data |
 | Data freshness | Daily (bank-data provider refreshes once every 24 h) |
 | Operability | Zero servers to patch; one-command deploy; alarms go to email |
 | Data scale | ~100–300 transactions/month, a handful of accounts — tiny |
@@ -133,12 +133,18 @@ not rejected.
 | Terraform | Excellent multi-cloud; unnecessary here, and SAM maps more directly to SAA exam material |
 
 ### ADR-08 · Encryption
-- **DynamoDB:** encrypted at rest by default (AWS-owned key). PITR on, deletion protection on.
-- **S3:** SSE-S3, public access fully blocked, bucket policy **denies non-TLS requests**,
-  versioning on, `DeletionPolicy: Retain`.
+- **DynamoDB:** SSE with the AWS-managed KMS key (`aws/dynamodb`), so every key use is
+  logged in CloudTrail. PITR on, deletion protection on.
+- **S3:** SSE-KMS with the AWS-managed key (`aws/s3`) and S3 Bucket Keys (negligible KMS
+  cost); public access fully blocked; bucket policy **denies non-TLS requests**; versioning
+  on; `DeletionPolicy: Retain`.
 - **In transit:** HTTPS only; the SimpleFIN client refuses non-HTTPS access URLs.
 - **Why not a customer-managed KMS key (CMK)?** $1/month plus key-policy management, for one
   user who is also the only administrator. Upgrade if the app ever holds anyone else's data.
+- **SNS is not encrypted at rest (accepted risk).** CloudWatch alarms can't publish to a topic
+  encrypted with the AWS-managed SNS key; that would need a CMK. Alert emails leave AWS in
+  plaintext over SMTP anyway, so they carry only merchant names and amounts, never account
+  numbers.
 
 ### ADR-09 · Data correctness
 | Concern | Decision |
@@ -162,9 +168,10 @@ account data) to the API.
 - **Embedded Metric Format (EMF)** log lines publish `SyncSucceeded`, `TransactionsSeen`,
   `NewTransactions` and `ProviderErrors` with no extra API calls.
 - **Alarm 1 — Errors:** Lambda `Errors ≥ 1` → email.
-- **Alarm 2 — Heartbeat:** `SyncSucceeded < 1` over two consecutive days, **missing data
-  treated as breaching**. This catches the failure the errors alarm can't: a schedule that
-  silently stops firing.
+- **Alarm 2 — Heartbeat:** no `SyncSucceeded` in any of the last 24 one-hour periods,
+  **missing data treated as breaching**. This catches the failure the errors alarm can't: a
+  schedule that silently stops firing. (24 × 1 h, because CloudWatch limits this alarm type
+  to a one-day window.)
 - Logs retained 30 days.
 
 ---

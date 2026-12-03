@@ -8,7 +8,7 @@ install:            ## create .venv with dev + dashboard deps (needs Python 3.12
 	@python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 12) else "Python 3.12+ required, found " + sys.version.split()[0] + ". Run: conda create -n tally python=3.12 -y && conda activate tally")'
 	python3 -m venv .venv
 	.venv/bin/pip install -q --upgrade pip
-	# cryptography (a moto test dependency) stopped publishing Intel-Mac wheels after 48.x;
+	# cryptography (a moto test dependency) stopped publishing Intel-Mac wheels after 48.0.1;
 	# --only-binary makes pip pick the newest prebuilt version instead of compiling Rust/OpenSSL.
 	.venv/bin/pip install --only-binary=cryptography -e ".[dev,dashboard]"
 
@@ -44,4 +44,5 @@ logs:
 	sam logs -n IngestFunction --stack-name $(STACK) --tail --profile $(PROFILE) --region $(REGION)
 
 dashboard:
-	AWS_PROFILE=$(PROFILE) AWS_REGION=$(REGION) TALLY_TABLE=$(STACK) streamlit run dashboard/app.py
+	AWS_PROFILE=$(PROFILE) AWS_REGION=$(REGION) TALLY_TABLE=$(STACK) streamlit run dashboard/app.py \
+		--server.address 127.0.0.1 --browser.gatherUsageStats false

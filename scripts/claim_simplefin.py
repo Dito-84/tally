@@ -30,6 +30,16 @@ def main() -> int:
     parser.add_argument("--check", action="store_true", help="After storing, fetch balances to verify.")
     args = parser.parse_args()
 
+    # Pre-flight: prove we can write to SSM *before* spending the one-time token.
+    session = boto3.Session(profile_name=args.profile, region_name=args.region)
+    try:
+        identity = session.client("sts").get_caller_identity()
+        session.client("ssm").describe_parameters(MaxResults=1)
+    except Exception as exc:  # noqa: BLE001 - any failure here means "don't claim yet"
+        print(f"AWS check failed, token NOT used: {exc}", file=sys.stderr)
+        return 1
+    print(f"AWS account {identity['Account']} OK; parameter will be {args.param} in {args.region}.")
+
     token = getpass.getpass("Paste SimpleFIN setup token (input hidden): ").strip()
     if not token:
         print("No token entered.", file=sys.stderr)
@@ -37,7 +47,6 @@ def main() -> int:
 
     access_url = claim_access_url(token)  # one-time: a token can only be claimed once
 
-    session = boto3.Session(profile_name=args.profile, region_name=args.region)
     session.client("ssm").put_parameter(
         Name=args.param,
         Value=access_url,
