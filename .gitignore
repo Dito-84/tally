@@ -7,3 +7,5 @@ __pycache__/
 .env
 *.local.toml
 .DS_Store
+*.egg-info/
+build/
