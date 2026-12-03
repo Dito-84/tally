@@ -1,11 +1,77 @@
-.venv/
-__pycache__/
-*.pyc
-.pytest_cache/
-.ruff_cache/
-.aws-sam/
+# ---------------------------------------------------------------- secrets & credentials
+# Environment files (a committed template, if ever needed, goes in .env.example)
 .env
+.env.*
+*.env
+!.env.example
+.envrc
+# Personal deploy settings (alert email, thresholds) written by `make deploy-guided`
+samconfig.local.toml
 *.local.toml
-.DS_Store
+# Keys, certificates, keystores
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.crt
+*.cer
+*.der
+*.gpg
+id_rsa*
+id_ed25519*
+id_ecdsa*
+# Cloud & tool credential caches (never belong in a repo)
+.aws/
+credentials
+credentials.json
+*credentials*.json
+service-account*.json
+.netrc
+.pypirc
+.npmrc
+.docker/config.json
+# Secret dumps someone might create while debugging
+*secret*.json
+*secrets*.yaml
+*secrets*.yml
+access-url*
+*.tfvars
+
+# ---------------------------------------------------------------- infrastructure state
+.aws-sam/
+*.tfstate
+*.tfstate.*
+.terraform/
+cdk.out/
+cdk.context.json
+
+# ---------------------------------------------------------------- Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
 *.egg-info/
 build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# ---------------------------------------------------------------- financial data exports (never commit)
+*.csv
+*.xlsx
+*.ofx
+*.qfx
+*.qif
+exports/
+
+# ---------------------------------------------------------------- editors & OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.log
