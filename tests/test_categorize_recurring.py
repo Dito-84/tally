@@ -4,6 +4,7 @@ from decimal import Decimal
 import pytest
 
 from tally.alerts import DigestInput, build_digest, month_spend
+from tally.budgets import OVERALL, BudgetAlert, BudgetStatus
 from tally.categorize import CATEGORIES, Rule, categorize
 from tally.recurring import Charge, detect_recurring
 
@@ -74,7 +75,9 @@ def test_digest_none_when_quiet_and_flags_when_not():
     base = dict(month_label="November 2026", month_spend=Decimal("50"), monthly_budget=Decimal("100"),
                 large_threshold=Decimal("100"), low_balance_threshold=None)
     assert build_digest(DigestInput(**base)) is None
+    over = BudgetStatus(OVERALL, Decimal("100"), Decimal("150"), Decimal("100"))
     noisy = DigestInput(**{**base, "month_spend": Decimal("150")},
+                        budget_alerts=[BudgetAlert(over, 100)],
                         new_posted=[{"merchant": "BEST BUY", "amount": Decimal("-250"), "local_date": "2026-11-30"}])
     subject, body = build_digest(noisy)
     assert "large charge" in subject and "over budget" in subject
