@@ -1,0 +1,39 @@
+PROFILE ?= default
+REGION  ?= us-east-1
+STACK   ?= tally
+
+.PHONY: install test lint validate build deploy deploy-guided claim invoke logs dashboard
+
+install:            ## create .venv with dev + dashboard deps
+	python3 -m venv .venv && . .venv/bin/activate && pip install -e ".[dev,dashboard]"
+
+test:
+	pytest
+
+lint:
+	ruff check src tests scripts dashboard
+	cfn-lint template.yaml
+
+validate: lint test
+	sam validate --lint
+
+build:
+	sam build
+
+deploy-guided: build   ## first deploy: prompts for AlertEmail and saves answers to samconfig.toml
+	sam deploy --guided --profile $(PROFILE) --region $(REGION)
+
+deploy: build
+	sam deploy --profile $(PROFILE) --region $(REGION)
+
+claim:              ## exchange a SimpleFIN setup token and store it in SSM
+	python3 scripts/claim_simplefin.py --profile $(PROFILE) --region $(REGION) --check
+
+invoke:             ## run a sync now, without waiting for the schedule
+	aws lambda invoke --function-name $(STACK)-ingest --profile $(PROFILE) --region $(REGION) /dev/stdout
+
+logs:
+	sam logs -n IngestFunction --stack-name $(STACK) --tail --profile $(PROFILE) --region $(REGION)
+
+dashboard:
+	AWS_PROFILE=$(PROFILE) AWS_REGION=$(REGION) TALLY_TABLE=$(STACK) streamlit run dashboard/app.py

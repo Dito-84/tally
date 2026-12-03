@@ -1,0 +1,75 @@
+from datetime import date, timedelta
+from decimal import Decimal
+
+import pytest
+
+from tally.alerts import DigestInput, build_digest, month_spend
+from tally.categorize import Rule, categorize
+from tally.recurring import Charge, detect_recurring
+
+
+@pytest.mark.parametrize("desc,expected", [
+    ("WAL-MART #1482 TAMPA FL", "Groceries"),
+    ("UBER EATS PENDING", "Dining"),       # specific rule beats generic "UBER"
+    ("UBER *TRIP HELP.UBER.COM", "Transport"),
+    ("NETFLIX.COM 866-579-7172", "Subscriptions"),
+    ("ZELLE TO JOHN", "Transfers"),
+    ("RANDOM SHOP 99", "Uncategorized"),
+])
+def test_default_rules(desc, expected):
+    assert categorize(desc, Decimal("-10"))[0] == expected
+
+
+def test_positive_unknown_amount_is_income():
+    assert categorize("PLEAT LAUNDRY PAYROLL", Decimal("100")) == ("Income", "default")
+
+
+def test_user_rules_win_over_defaults():
+    rules = [Rule("WAL-MART", "Business (Pleat)", 50)]
+    assert categorize("WAL-MART #1482", Decimal("-5"), rules) == ("Business (Pleat)", "rule")
+
+
+def _monthly(merchant, amount, n, start=date(2026, 7, 15)):
+    return [Charge(start + timedelta(days=30 * i), merchant, Decimal(amount)) for i in range(n)]
+
+
+def test_detects_monthly_subscription():
+    charges = _monthly("NETFLIX", "-15.49", 5)
+    found = detect_recurring(charges, today=date(2026, 11, 30))
+    assert len(found) == 1
+    r = found[0]
+    assert (r.merchant, r.cadence, r.typical_amount, r.occurrences) == ("NETFLIX", "monthly", Decimal("15.49"), 5)
+    assert r.next_expected == r.last_date + timedelta(days=30)
+
+
+def test_ignores_irregular_and_variable_and_cancelled():
+    irregular = [Charge(date(2026, 11, d), "WAL MART", Decimal("-20")) for d in (1, 4, 19, 22)]
+    bills = ("-40", "-90", "-55", "-120")
+    variable = [Charge(c.day, "TECO", Decimal(a)) for c, a in zip(_monthly("X", "-1", 4), bills, strict=True)]
+    cancelled = _monthly("HULU", "-7.99", 3, start=date(2026, 1, 1))
+    found = detect_recurring(irregular + variable + cancelled, today=date(2026, 11, 30))
+    assert found == []
+
+
+def test_deposits_never_recurring_charges():
+    assert detect_recurring(_monthly("PAYROLL", "1200", 6), today=date(2026, 11, 30)) == []
+
+
+def test_month_spend_excludes_transfers_and_income():
+    items = [
+        {"amount": Decimal("-17.38"), "category": "Groceries"},
+        {"amount": Decimal("-500"), "category": "Transfers"},
+        {"amount": Decimal("1200"), "category": "Income"},
+    ]
+    assert month_spend(items) == Decimal("17.38")
+
+
+def test_digest_none_when_quiet_and_flags_when_not():
+    base = dict(month_label="November 2026", month_spend=Decimal("50"), monthly_budget=Decimal("100"),
+                large_threshold=Decimal("100"), low_balance_threshold=None)
+    assert build_digest(DigestInput(**base)) is None
+    noisy = DigestInput(**{**base, "month_spend": Decimal("150")},
+                        new_posted=[{"merchant": "BEST BUY", "amount": Decimal("-250"), "local_date": "2026-11-30"}])
+    subject, body = build_digest(noisy)
+    assert "large charge" in subject and "over budget" in subject
+    assert "$50.00 over" in body and "BEST BUY" in body

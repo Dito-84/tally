@@ -1,0 +1,112 @@
+"""Local Tally dashboard (Streamlit). Reads DynamoDB with your AWS profile; no public endpoint.
+
+Run:  make dashboard   (or: TALLY_TABLE=tally streamlit run dashboard/app.py)
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+import boto3  # noqa: E402
+import pandas as pd  # noqa: E402
+import streamlit as st  # noqa: E402
+
+from tally.alerts import month_spend  # noqa: E402
+from tally.categorize import CATEGORIES, NON_SPENDING, Rule  # noqa: E402
+from tally.repository import Repository  # noqa: E402
+
+TABLE = os.environ.get("TALLY_TABLE", "tally")
+PROFILE = os.environ.get("AWS_PROFILE")
+REGION = os.environ.get("AWS_REGION", "us-east-1")
+BUDGET = Decimal(os.environ.get("TALLY_BUDGET", "0"))
+
+
+@st.cache_resource
+def table():
+    return boto3.Session(profile_name=PROFILE, region_name=REGION).resource("dynamodb").Table(TABLE)
+
+
+repo = Repository(table())
+st.set_page_config(page_title="Tally", layout="wide")
+st.title("Tally")
+
+today = date.today()
+_idx = today.year * 12 + today.month - 1
+months = [f"{(_idx - i) // 12:04d}-{(_idx - i) % 12 + 1:02d}" for i in range(12)]
+month = st.sidebar.selectbox("Month", months)
+items = repo.query_month(month)
+
+# ---- KPIs
+spent = month_spend(items)
+c1, c2, c3 = st.columns(3)
+c1.metric("Spent", f"${spent:,.2f}")
+if BUDGET > 0:
+    c2.metric("Budget left", f"${BUDGET - spent:,.2f}")
+c3.metric("Transactions", len(items))
+
+with st.sidebar:
+    st.subheader("Balances")
+    for a in repo.list_accounts():
+        bal = a.get("available_balance", a["balance"])
+        st.metric(f"{a.get('org_name', '')} {a['name']}".strip(), f"${Decimal(str(bal)):,.2f}")
+
+if not items:
+    st.info("No transactions for this month yet.")
+    st.stop()
+
+df = pd.DataFrame(items)
+df["amount"] = df["amount"].astype(float)
+df = df.sort_values("local_date", ascending=False)
+
+# ---- Spending by category
+spend = df[(df["amount"] < 0) & (~df["category"].isin(NON_SPENDING))]
+if not spend.empty:
+    by_cat = (-spend.groupby("category")["amount"].sum()).sort_values(ascending=False)
+    st.subheader("Spending by category")
+    st.bar_chart(by_cat, horizontal=True)
+
+# ---- Transactions, with editable category
+st.subheader("Transactions")
+view = df[["local_date", "merchant", "description", "amount", "category", "category_source", "pending",
+           "account_id", "txn_id"]].reset_index(drop=True)
+edited = st.data_editor(
+    view,
+    column_config={
+        "category": st.column_config.SelectboxColumn("category", options=list(CATEGORIES), required=True),
+        "amount": st.column_config.NumberColumn("amount", format="$%.2f"),
+        "account_id": None, "txn_id": None,
+    },
+    disabled=[c for c in view.columns if c != "category"],
+    hide_index=True, use_container_width=True,
+)
+changes = edited[edited["category"] != view["category"]]
+if not changes.empty and st.button(f"Save {len(changes)} category change(s)"):
+    for row in changes.itertuples():
+        repo.set_category(row.account_id, row.txn_id, row.category)
+    st.success("Saved. Future syncs won't overwrite these.")
+    st.rerun()
+
+# ---- Recurring
+st.subheader("Recurring charges")
+recurring = list(repo.list_recurring().values())
+if recurring:
+    st.dataframe(
+        pd.DataFrame(recurring)[["merchant", "cadence", "typical_amount", "last_date", "next_expected", "occurrences"]],
+        hide_index=True, use_container_width=True,
+    )
+else:
+    st.caption("None detected yet. Needs about 3 months of history.")
+
+# ---- Rules
+with st.sidebar.expander("Add a categorization rule"):
+    pattern = st.text_input("Description contains", placeholder="e.g. PLEAT SUPPLY")
+    category = st.selectbox("Category", CATEGORIES)
+    if st.button("Add rule") and pattern.strip():
+        repo.put_user_rule(Rule(pattern.strip(), category, priority=50))
+        st.success("Rule saved. It applies to new transactions from the next sync.")

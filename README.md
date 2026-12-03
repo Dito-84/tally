@@ -1,0 +1,94 @@
+# Tally
+
+A personal, serverless take on Rocket Money's tracking features. Once a day it syncs bank
+transactions, categorizes them, detects subscriptions and bills, and emails you when something
+needs attention. It runs on AWS for about **$1.50/month**, SimpleFIN included.
+
+- **Design and decisions:** [`docs/architecture.md`](docs/architecture.md): ADRs, data
+  model, Well-Architected review, costs, risks.
+- **Stack:** EventBridge Scheduler → Lambda (Python 3.12, arm64) → DynamoDB + S3, with SNS
+  alerts. Bank data comes from SimpleFIN Bridge. Infrastructure is defined in AWS SAM.
+
+```
+src/tally/        domain code: SimpleFIN client, parsing, rules, recurring detection, alerts, repository
+src/handlers/     Lambda entry point (thin AWS wiring)
+template.yaml     all infrastructure
+scripts/          claim_simplefin.py: one-time token claim into SSM
+dashboard/        local Streamlit dashboard (no public endpoint)
+tests/            38 tests, including end-to-end ingest against moto DynamoDB
+```
+
+## Setup (macOS)
+
+**1. Tools**
+```bash
+brew install awscli aws-sam-cli
+aws configure                     # or: aws configure sso
+make install && source .venv/bin/activate
+make validate                     # lint + tests + template validation
+```
+Anaconda note: run `conda deactivate` first, or make the `.venv` with a Python 3.12+ interpreter.
+
+**2. Bank connection.** Sign up at <https://bridge.simplefin.org> ($15/yr), connect your
+bank(s), then create a **setup token** for a new app.
+
+**3. Store the credential.** It's read with hidden input and written straight to SSM; it's
+never printed.
+```bash
+make claim PROFILE=default        # a setup token can only be claimed once
+```
+
+**4. Deploy**
+```bash
+make deploy-guided                # prompts for AlertEmail, budget and thresholds; saves them to samconfig.toml
+```
+Confirm the SNS subscription email AWS sends you. The heartbeat alarm starts in ALARM until
+the first sync succeeds; this is expected.
+
+**5. First sync and dashboard**
+```bash
+make invoke                       # sync now instead of waiting for 07:00 ET
+make dashboard                    # http://localhost:8501
+```
+
+## Day to day
+
+- **Alerts** arrive by email for sync failures, bank-connection problems, charges at or above
+  `LargeTxnThreshold`, going over `MonthlyBudget`, balances under `LowBalanceThreshold`, and
+  newly detected recurring charges. Quiet days send nothing.
+- **Fix a category** in the dashboard's transaction table. Manual edits are never
+  overwritten by later syncs.
+- **Add a rule** in the dashboard sidebar (e.g. "PLEAT SUPPLY" → Business (Pleat)). Rules
+  apply to transactions that arrive after you add them.
+- **Change thresholds** with `make deploy` after editing `parameter_overrides` in `samconfig.toml`.
+
+## Dashboard IAM permissions
+
+For a least-privilege IAM user or role on your Mac (replace the account ID):
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Effect": "Allow",
+    "Action": ["dynamodb:Query", "dynamodb:GetItem", "dynamodb:UpdateItem", "dynamodb:PutItem"],
+    "Resource": [
+      "arn:aws:dynamodb:us-east-1:123456789012:table/tally",
+      "arn:aws:dynamodb:us-east-1:123456789012:table/tally/index/*"
+    ]
+  }]
+}
+```
+
+## Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| "connection issue" email | Re-authenticate that bank in SimpleFIN Bridge |
+| `SimpleFinAuthError` | Token revoked or disabled: create a new setup token, then `make claim` |
+| `SimpleFinPaymentRequired` | Renew your SimpleFIN subscription |
+| Heartbeat alarm | `make logs`; check the SQS failure queue (stack output `FailureQueueUrl`) |
+| Need to rebuild history | Raw responses are in the S3 bucket under `raw/simplefin/dt=…/` |
+
+## Roadmap
+Claude API fallback for uncategorized merchants · Pleat expense export · remote dashboard
+(CloudFront + Cognito + HTTP API) · Athena "gold" layer. See `docs/architecture.md` §8.

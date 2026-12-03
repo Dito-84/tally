@@ -1,0 +1,17 @@
+version = 0.1
+
+[default.global.parameters]
+stack_name = "tally"
+
+[default.build.parameters]
+cached = true
+parallel = true
+
+[default.deploy.parameters]
+region = "us-east-1"
+capabilities = "CAPABILITY_IAM"
+resolve_s3 = true
+confirm_changeset = true
+fail_on_empty_changeset = false
+# parameter_overrides is written here by `make deploy-guided`, e.g.:
+# parameter_overrides = "AlertEmail=\"you@example.com\" MonthlyBudget=\"1500\""

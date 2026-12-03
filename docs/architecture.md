@@ -1,0 +1,244 @@
+# Tally — Architecture Review & Decision Record
+
+**Status:** Accepted for v1 · **Date:** 2026-11-30 · **Owner:** Rolando Rodriguez
+
+Tally is a personal, single-user replacement for the tracking side of Rocket Money: it pulls
+bank transactions daily, categorizes them, detects recurring charges, and sends alerts. This
+document is the architecture review the scaffold is built from. Each decision lists the
+options considered and why the chosen one wins for *this* workload.
+
+---
+
+## 1. Requirements
+
+### Functional (v1)
+| # | Requirement |
+|---|---|
+| F1 | Sync transactions and balances from all linked bank/card accounts once a day, unattended |
+| F2 | Store every transaction exactly once, even across re-runs and pending → posted transitions |
+| F3 | Auto-categorize with rules; manual corrections are never overwritten by later syncs |
+| F4 | Detect recurring charges (subscriptions, bills) and flag *new* ones |
+| F5 | Alert on: sync failure, large transactions, monthly budget overrun, low balance, new recurring charges |
+| F6 | Show month-to-date spend by category, transactions, balances, and recurring charges |
+
+### Out of scope (v1)
+Bill negotiation and subscription cancellation (Rocket Money does these with people and partner
+deals, not code), multi-user, moving money, investment tracking.
+
+### Non-functional
+| Attribute | Target |
+|---|---|
+| Cost | < $5/month all-in, including the bank-data provider |
+| Security | Read-only bank access; no internet-facing endpoint exposing financial data; least-privilege IAM; encryption at rest and in transit |
+| Reliability | A missed sync is detected within 48 hours; any run can be replayed from raw data |
+| Data freshness | Daily (bank-data provider refreshes once every 24 h) |
+| Operability | Zero servers to patch; one-command deploy; alarms go to email |
+| Data scale | ~100–300 transactions/month, a handful of accounts — tiny |
+
+---
+
+## 2. Architecture
+
+```mermaid
+flowchart LR
+    subgraph AWS["AWS account (us-east-1)"]
+        SCH["EventBridge Scheduler<br/>daily 07:00 America/New_York"] -->|async invoke| ING["Lambda: ingest<br/>Python 3.12 · arm64"]
+        SSM[("SSM Parameter Store<br/>SecureString: SimpleFIN access URL")] -.read.-> ING
+        ING -->|1 raw JSON per run| S3[("S3 raw bucket<br/>bronze, versioned")]
+        ING -->|idempotent upserts| DDB[("DynamoDB single table<br/>on-demand · PITR")]
+        ING -->|digest| SNS["SNS topic"] --> EMAIL["Email"]
+        ING -->|EMF metrics| CW["CloudWatch<br/>alarms: errors, heartbeat"]
+        CW --> SNS
+        ING -.on failure.-> DLQ[("SQS failure queue")]
+    end
+    SF["SimpleFIN Bridge<br/>(read-only, HTTPS Basic auth)"] <-->|GET /accounts| ING
+    DASH["Streamlit dashboard<br/>runs locally on the Mac"] -->|IAM user, scoped| DDB
+```
+
+**Flow, per run:** read the window start from the sync state → fetch accounts and transactions
+from SimpleFIN → land the untouched response in S3 → parse → upsert accounts and transactions
+→ reconcile stale pending transactions → recompute recurring charges → publish an alert
+digest only if there is something to say → advance the sync state → emit metrics.
+
+---
+
+## 3. Decisions
+
+### ADR-01 · Bank data provider: SimpleFIN Bridge
+| Option | Verdict |
+|---|---|
+| **SimpleFIN Bridge** ($15/yr, ≤25 institutions) | ✅ **Chosen.** Built for personal use; read-only by design; the "API" is one authenticated GET; no business onboarding |
+| Plaid Trial (free, 10 Items) | Better résumé keyword, but the 10-Item cap never resets (removing Items doesn't free slots), so re-linking during development burns capacity permanently. Requires accepting Plaid's MSA |
+| Email alerts via Gmail | Free but brittle (HTML parsing per bank) and lossy (alerts often skip small or pending charges) |
+| Screen scraping | Breaks on MFA, violates most bank ToS |
+
+**Consequence:** data refreshes once per 24 h, so a daily schedule is the natural cadence.
+The client sits behind a narrow interface (`get_accounts(start, end)`), so a Plaid adapter can
+be added later without touching storage or categorization.
+
+### ADR-02 · Compute: AWS Lambda (Python 3.12, arm64)
+| Option | Verdict |
+|---|---|
+| **Lambda** | ✅ One ~10 s run per day fits in the always-free tier; no patching; arm64 is ~20% cheaper per GB-second |
+| ECS Fargate scheduled task | Works, but adds a container image, VPC/networking, and ~$0 → cents with no benefit at this scale |
+| EC2 / Lightsail cron | A server to patch and pay for 24/7 to do 10 seconds of work |
+
+No VPC: the function only calls public HTTPS endpoints and AWS APIs. A VPC would force a NAT
+gateway (~$32/month) just to reach SimpleFIN, which is the single most common cost mistake in
+designs like this.
+
+### ADR-03 · Storage: DynamoDB single table + S3 raw landing zone
+| Option | Verdict |
+|---|---|
+| **DynamoDB (on-demand)** for serving data | ✅ Access patterns are few and known; pennies per month; conditional and atomic updates give idempotency for free |
+| Aurora Serverless v2 / RDS | Relational queries are nice, but a minimum capacity costs ~$40+/month — 10× the budget |
+| S3 + Athena only | Great for analytics, poor for small transactional updates such as manual category edits |
+| **S3 raw zone** (bronze) | ✅ Every provider response is stored untouched. If parsing or categorization logic changes, history can be rebuilt (replayed) from raw, and you never need to re-fetch from the bank |
+
+This is a small medallion layout: **bronze** = raw JSON in S3, **silver** = normalized,
+deduplicated items in DynamoDB. A **gold** layer (Athena over S3 exports for year-over-year
+analysis) is a roadmap item, not v1.
+
+### ADR-04 · Scheduling: EventBridge Scheduler
+Chosen over EventBridge rules because Scheduler supports **time zones natively**
+(`America/New_York`, so 07:00 stays 07:00 across DST) and built-in retry policies. Lambda's
+async retry is capped at 1, and failed events go to an SQS failure queue so a bad day is
+visible and replayable.
+
+### ADR-05 · Secrets: SSM Parameter Store SecureString
+| Option | Verdict |
+|---|---|
+| **SSM SecureString** (AWS-managed `aws/ssm` key) | ✅ Free (standard tier); KMS-encrypted; IAM-scoped to one parameter |
+| Secrets Manager | $0.40/month per secret; its main feature, automatic rotation, doesn't apply — SimpleFIN credentials are rotated by issuing a new token |
+| Lambda environment variable | Visible to anyone with `lambda:GetFunctionConfiguration`; never acceptable for bank credentials |
+
+The access URL *is* the credential (Basic auth is embedded in it). The claim script writes it
+straight into SSM without ever printing it, and the setup token is read with `getpass` so it
+never lands in shell history.
+
+### ADR-06 · No internet-facing API in v1
+The dashboard is a **local Streamlit app** that talks to DynamoDB with a scoped IAM user. That
+removes the largest attack surface — a public endpoint serving bank data — until there is a
+real need for remote access.
+
+**Phase 2** (remote/mobile access): S3 + CloudFront static site, Cognito user pool with MFA,
+API Gateway HTTP API with a JWT authorizer, read-mostly Lambda. That design is deferred,
+not rejected.
+
+### ADR-07 · Infrastructure as code: AWS SAM
+| Option | Verdict |
+|---|---|
+| **SAM** | ✅ Declarative, Lambda-first, `sam local invoke` for testing, `ScheduleV2` and policy templates cut boilerplate. Template stays readable on one screen |
+| CDK (Python) | Stronger for large multi-stack systems; adds a Node.js toolchain and a synthesis step without paying off at one stack |
+| Terraform | Excellent multi-cloud; unnecessary here, and SAM maps more directly to SAA exam material |
+
+### ADR-08 · Encryption
+- **DynamoDB:** encrypted at rest by default (AWS-owned key). PITR on, deletion protection on.
+- **S3:** SSE-S3, public access fully blocked, bucket policy **denies non-TLS requests**,
+  versioning on, `DeletionPolicy: Retain`.
+- **In transit:** HTTPS only; the SimpleFIN client refuses non-HTTPS access URLs.
+- **Why not a customer-managed KMS key (CMK)?** $1/month plus key-policy management, for one
+  user who is also the only administrator. Upgrade if the app ever holds anyone else's data.
+
+### ADR-09 · Data correctness
+| Concern | Decision |
+|---|---|
+| Duplicates on re-runs | Primary key = `ACCT#<account_id>` / `TXN#<txn_id>`. SimpleFIN guarantees IDs are unique per account (not globally), so the account is part of the key |
+| Money precision | `Decimal` end to end; amounts arrive as numeric strings and are never converted to float |
+| Pending → posted | Pending transactions are stored with `pending=true`. Each run deletes stored pending items in the fetched window that the provider no longer returns. This handles banks that issue a new ID when a charge posts |
+| Late-arriving data | Each run re-fetches a **10-day overlap** before the last successful sync |
+| Month boundaries | Dates are bucketed in `America/New_York`, not UTC — a 9 pm purchase on the 31st belongs to that month |
+| Manual edits | Category writes use `if_not_exists`, so a sync never overwrites a category once it's set; manual edits set `category_source=manual` |
+| Partial failures | Connection- or account-level errors (`con.*`, `act.*`) are alerted on but don't abort the run; general and auth errors (`gen.*`) fail the run |
+
+### ADR-10 · Categorization: rules first, LLM later
+Ordered substring rules (built-in defaults plus user rules stored in DynamoDB) handle the
+large majority of transactions deterministically, for free. A Claude API fallback for
+transactions that stay "Uncategorized" is on the roadmap. It would run only on unknown
+merchants, cache its answer as a new rule, and send only the merchant description (never
+account data) to the API.
+
+### ADR-11 · Observability
+- **Embedded Metric Format (EMF)** log lines publish `SyncSucceeded`, `TransactionsSeen`,
+  `NewTransactions` and `ProviderErrors` with no extra API calls.
+- **Alarm 1 — Errors:** Lambda `Errors ≥ 1` → email.
+- **Alarm 2 — Heartbeat:** `SyncSucceeded < 1` over two consecutive days, **missing data
+  treated as breaching**. This catches the failure the errors alarm can't: a schedule that
+  silently stops firing.
+- Logs retained 30 days.
+
+---
+
+## 4. Data model (single table `tally`)
+
+| Entity | PK | SK | GSI1 (PK / SK) | GSI2 (PK / SK) |
+|---|---|---|---|---|
+| Transaction | `ACCT#<acct>` | `TXN#<id>` | `MONTH#2026-11` / `2026-11-30#<acct>#<id>` | `MERCH#WAL MART` / `2026-11-30` |
+| Account | `ACCOUNTS` | `ACCT#<acct>` | — | — |
+| User rule | `RULES` | `RULE#0100#<pattern>` | — | — |
+| Recurring charge | `RECUR` | `MERCH#<merchant>` | — | — |
+| Sync state | `SYNC` | `STATE` | — | — |
+
+| Access pattern | How |
+|---|---|
+| All transactions in a month (dashboard, budget) | Query GSI1 `MONTH#YYYY-MM` |
+| Transaction history for a merchant (recurring detection, drill-down) | Query GSI2 `MERCH#…` |
+| Upsert or delete one transaction | GetItem/UpdateItem on the primary key |
+| Pending transactions for an account | Query PK `ACCT#…`, `begins_with(SK,"TXN#")`, filter `pending=true` |
+| All accounts and balances | Query PK `ACCOUNTS` |
+| User rules, recurring list, sync state | Query on the fixed partition |
+
+At this volume, hot partitions are a non-issue. Each GSI projects `ALL` because items are tiny
+and that avoids fetch-backs.
+
+---
+
+## 5. Well-Architected review
+
+| Pillar | Assessment |
+|---|---|
+| **Operational excellence** | IaC for everything; CI runs lint, tests and `cfn-lint`; alarms are routed to email; runs can be replayed from S3 |
+| **Security** | No public endpoints; one parameter readable per function; read-only bank access; TLS enforced; PITR and deletion protection on; no secrets in code, env vars or logs |
+| **Reliability** | Idempotent writes; overlap window; async retry + failure queue; heartbeat alarm; raw data retained for rebuilds |
+| **Performance efficiency** | arm64 Lambda; on-demand DynamoDB; all access is key-based, no scans |
+| **Cost optimization** | No VPC/NAT, no always-on compute, no CMK, SSM instead of Secrets Manager. Estimate below |
+| **Sustainability** | Compute runs ~10 s per day; arm64 |
+
+---
+
+## 6. Cost estimate (monthly)
+
+| Item | Est. |
+|---|---|
+| SimpleFIN Bridge ($15/yr) | $1.25 |
+| Lambda (30 invocations) | $0.00 |
+| DynamoDB on-demand + PITR (< 10 MB) | ≤ $0.05 |
+| S3 raw zone (< 50 MB/yr) | ≤ $0.01 |
+| CloudWatch: 2 alarms + logs | ~$0.20 |
+| SNS email, SSM standard parameter | $0.00 |
+| **Total** | **≈ $1.50/month** |
+
+Set an **AWS Budget alert at $5** as a guardrail; it isn't in the template because budgets are
+account-level.
+
+---
+
+## 7. Risks & mitigations
+
+| Risk | Likelihood | Mitigation |
+|---|---|---|
+| A bank connection breaks (MFA change, institution update) | Medium | `con.*` errors trigger an alert with the provider's message; fix it in the SimpleFIN UI |
+| SimpleFIN service limits on request rate or date range (not documented in the protocol) | Low–Med | One request per day; initial backfill is configurable (default 60 days); window capped at 90 days |
+| Pending charges change ID when they post | Medium | Stale-pending reconciliation (ADR-09) |
+| Access URL leaks | Low | SSM SecureString, never logged; revoke the token in SimpleFIN and re-claim |
+| Merchant normalization groups unrelated charges | Low | Heuristic is unit-tested and replaceable; recurring detection also requires stable amounts |
+| Single-provider dependency | Low | Provider adapter interface; raw data in S3 is independent of the provider |
+
+---
+
+## 8. Roadmap
+
+1. **v1 (this scaffold):** ingest, categorize, recurring detection, alerts, local dashboard.
+2. **v1.1:** Claude API fallback categorizer; Pleat business-expense tagging and export.
+3. **v2:** remote dashboard (CloudFront + Cognito + HTTP API), push notifications.
+4. **v2.1:** gold layer — scheduled DynamoDB-to-S3 export, Glue catalog, Athena queries.
