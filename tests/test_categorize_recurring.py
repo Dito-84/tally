@@ -4,7 +4,7 @@ from decimal import Decimal
 import pytest
 
 from tally.alerts import DigestInput, build_digest, month_spend
-from tally.categorize import Rule, categorize
+from tally.categorize import CATEGORIES, Rule, categorize
 from tally.recurring import Charge, detect_recurring
 
 
@@ -21,12 +21,18 @@ def test_default_rules(desc, expected):
 
 
 def test_positive_unknown_amount_is_income():
-    assert categorize("PLEAT LAUNDRY PAYROLL", Decimal("100")) == ("Income", "default")
+    assert categorize("ACME CORP PAYROLL", Decimal("100")) == ("Income", "default")
 
 
 def test_user_rules_win_over_defaults():
-    rules = [Rule("WAL-MART", "Business (Pleat)", 50)]
-    assert categorize("WAL-MART #1482", Decimal("-5"), rules) == ("Business (Pleat)", "rule")
+    rules = [Rule("WAL-MART", "Household", 50)]
+    assert categorize("WAL-MART #1482", Decimal("-5"), rules) == ("Household", "rule")
+
+
+def test_categories_are_personal_only():
+    # Tally tracks personal accounts only (architecture.md §1, ADR-10): no business categories.
+    assert not [c for c in CATEGORIES if "business" in c.lower() or "pleat" in c.lower()]
+    assert "Uncategorized" in CATEGORIES and len(CATEGORIES) == len(set(CATEGORIES))
 
 
 def _monthly(merchant, amount, n, start=date(2026, 7, 15)):

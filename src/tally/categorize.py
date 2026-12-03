@@ -13,7 +13,7 @@ from decimal import Decimal
 
 CATEGORIES = (
     "Groceries", "Dining", "Gas", "Transport", "Personal care", "Household",
-    "Shopping", "Subscriptions", "Utilities", "Business (Pleat)", "Income",
+    "Shopping", "Subscriptions", "Utilities", "Income",
     "Transfers", "Fees", "Other", "Uncategorized",
 )
 

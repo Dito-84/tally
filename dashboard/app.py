@@ -105,7 +105,7 @@ else:
 
 # ---- Rules
 with st.sidebar.expander("Add a categorization rule"):
-    pattern = st.text_input("Description contains", placeholder="e.g. PLEAT SUPPLY")
+    pattern = st.text_input("Description contains", placeholder="e.g. COSTCO")
     category = st.selectbox("Category", CATEGORIES)
     if st.button("Add rule") and pattern.strip():
         repo.put_user_rule(Rule(pattern.strip(), category, priority=50))
