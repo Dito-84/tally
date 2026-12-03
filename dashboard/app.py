@@ -19,8 +19,10 @@ import pandas as pd  # noqa: E402
 import streamlit as st  # noqa: E402
 
 from tally.alerts import month_spend  # noqa: E402
+from tally.bills import WEEKDAYS, Bill, PlanSettings, match_payments, schedule  # noqa: E402
 from tally.budgets import OVERALL, budget_statuses  # noqa: E402
 from tally.categorize import CATEGORIES, NON_SPENDING, Rule  # noqa: E402
+from tally.planning import current_plan, history  # noqa: E402
 from tally.report import account_label, merchant_breakdown  # noqa: E402
 from tally.repository import Repository  # noqa: E402
 
@@ -85,6 +87,116 @@ with st.sidebar.expander("Budgets"):
     if current and b2.button("Remove", key="budget_remove", use_container_width=True):
         repo.delete_budget(budget_key)
         st.rerun()
+
+# ---- Bills editor (due dates come from matched payments; one-offs from their date)
+FREQ = {"Monthly": 1, "Every 2 months": 2, "Every 3 months": 3, "One-off": 0}
+bills = repo.list_bills()
+with st.sidebar.expander("Bills"):
+    st.caption("Bills you pay on a schedule. Tally finds each payment and works out the next due date.")
+    by_key = {b.key: b for b in bills}
+    pick = st.selectbox("Bill", ["New bill"] + list(by_key), key="bill_pick",
+                        format_func=lambda k: k if k == "New bill" else
+                        f"{by_key[k].name}" + (f" ({by_key[k].due_date:%b %d})" if by_key[k].is_once else ""))
+    cur = by_key.get(pick)
+    k = pick.replace(" ", "_")
+    name = st.text_input("Name", value=cur.name if cur else "", key=f"bill_name_{k}")
+    amount = st.number_input("Amount ($)", min_value=0.0, step=1.0, format="%.2f",
+                             value=float(cur.amount) if cur else 0.0, key=f"bill_amt_{k}")
+    freq = st.selectbox("How often", list(FREQ), key=f"bill_freq_{k}",
+                        index=list(FREQ.values()).index(cur.every_months) if cur and cur.every_months in FREQ.values()
+                        else 0)
+    if FREQ[freq] == 0:
+        due_date = st.date_input("Date", value=(cur.due_date if cur and cur.due_date else today), key=f"bill_date_{k}")
+        due_day = None
+    else:
+        due_date = None
+        day = st.number_input("Due day of month (0 = not sure)", min_value=0, max_value=31, step=1,
+                              value=(cur.due_day or 0) if cur else 0, key=f"bill_day_{k}")
+        due_day = int(day) or None
+    match = st.text_input("Bank description contains (blank = match exact amount)",
+                          value=cur.match if cur else "", key=f"bill_match_{k}",
+                          help="e.g. NETFLIX. Several as A|B.")
+    c1, c2 = st.columns(2)
+    if c1.button("Save", key="bill_save", use_container_width=True):
+        if not name.strip() or amount <= 0:
+            st.warning("Enter a name and an amount above $0.")
+        else:
+            new = Bill(name.strip(), Decimal(str(amount)).quantize(Decimal("0.01")), FREQ[freq], due_day,
+                       due_date, match.strip())
+            if cur and cur.key != new.key:
+                repo.delete_bill(cur.key)
+            repo.put_bill(new)
+            st.rerun()
+    if cur and c2.button("Remove", key="bill_remove", use_container_width=True):
+        repo.delete_bill(cur.key)
+        st.rerun()
+
+# ---- Weekly plan settings
+plan_settings = repo.get_plan_settings()
+with st.sidebar.expander("Weekly plan settings"):
+    st.caption("Used for the This week panel and the Sunday plan email.")
+    inc = st.number_input("Weekly deposit ($)", min_value=0.0, step=10.0, format="%.2f",
+                          value=float(plan_settings.weekly_income), key="plan_income")
+    pday = st.selectbox("Payday", WEEKDAYS, index=plan_settings.payday, key="plan_payday")
+    cap = st.number_input("Weekly spending cap ($)", min_value=0.0, step=10.0, format="%.2f",
+                          value=float(plan_settings.weekly_cap), key="plan_cap")
+    buf = st.number_input("Never plan below ($)", min_value=0.0, step=10.0, format="%.2f",
+                          value=float(plan_settings.buffer), key="plan_buffer")
+    acct_ids = [None] + list(labels)
+    acct = st.selectbox("Bills are paid from", acct_ids, key="plan_account",
+                        index=acct_ids.index(plan_settings.account_id) if plan_settings.account_id in acct_ids else 0,
+                        format_func=lambda a: "First checking account" if a is None else labels[a])
+    if st.button("Save settings", key="plan_save", use_container_width=True):
+        repo.put_plan_settings(PlanSettings(Decimal(str(inc)), WEEKDAYS.index(pday), Decimal(str(cap)),
+                                            Decimal(str(buf)), acct))
+        st.rerun()
+
+# ---- This week
+def money(v: Decimal) -> str:
+    return f"-${abs(v):,.2f}" if v < 0 else f"${v:,.2f}"
+
+
+plan_items = history(repo, today)
+plan = current_plan(repo, today, plan_items)
+if plan is not None:
+    st.subheader(f"This week · {plan.this_week.start:%a %b %d} to {plan.this_week.end:%a %b %d}")
+    for w in plan.warnings:
+        st.warning(w)
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Spend up to", money(plan.spend_limit), help=f"Lower of your cap and what's safe "
+              f"({money(plan.safe_to_spend)}) after bills, next week's shortfall and undated bills.")
+    m2.metric("Cash now", f"${plan.cash:,.2f}")
+    m3.metric("Bills this week", f"${plan.this_week.bills_total:,.2f}")
+    m4.metric("Lowest in 14 days", money(plan.lowest),
+              help=f"On {plan.lowest_day:%a %b %d}, with spending spread evenly.")
+    rows = [{"due": f"{when:%a %b %d}", "bill": d.bill.name, "amount": float(d.amount), "week": "this"}
+            for when, d in plan.this_week.bills]
+    rows += [{"due": f"{when:%a %b %d}", "bill": d.bill.name, "amount": float(d.amount), "week": "next"}
+             for when, d in plan.next_week.bills]
+    if rows:
+        st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True,
+                     column_config={"amount": st.column_config.NumberColumn("amount", format="$%.2f")})
+    held = [f"${plan.reserve_next_week:,.2f} held for next week"]
+    if plan.undated:
+        held.append(f"${plan.undated_reserve:,.2f} for bills with no date yet "
+                    f"({', '.join(d.bill.name for d in plan.undated)})")
+    st.caption(f"Deposits expected ${plan.this_week.income:,.2f} ({WEEKDAYS[plan.settings.payday]}). "
+               + "; ".join(held) + ".")
+elif not bills:
+    st.caption("Add your bills and weekly plan settings in the sidebar to see a plan for the week.")
+
+# ---- Bills: next due dates from matched payments
+if bills:
+    sched = schedule(bills, match_payments(bills, plan_items), today)
+    late = sum(d.overdue for d in sched)
+    with st.expander(f"All bills ({len(sched)})" + (f" · {late} to check" if late else ""), expanded=bool(late)):
+        st.dataframe(pd.DataFrame([{
+        "next due": f"{d.when:%a %b %d}" if d.when else "not sure",
+        "bill": d.bill.name, "amount": float(d.amount),
+        "last paid": f"{d.last_paid:%b %d} (${d.last_amount:,.2f})" if d.last_paid else "not seen yet",
+        "check": "overdue?" if d.overdue else "",
+        } for d in sched]), hide_index=True, use_container_width=True,
+            column_config={"amount": st.column_config.NumberColumn("amount", format="$%.2f")})
 
 all_items = items  # budgets always cover every account
 if selected_acct:

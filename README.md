@@ -59,6 +59,17 @@ make dashboard                    # http://localhost:8501
 - **Alerts** arrive by email for sync failures, bank-connection problems, charges at or above
   `LargeTxnThreshold`, budgets reaching 80% or going over (once each per month), balances under `LowBalanceThreshold`, and
   newly detected recurring charges. Quiet days send nothing.
+- **Bills and the weekly plan:** list your bills once, then Tally learns each due date from
+  the payments it sees and plans each week: cash, deposits, bills due, what to hold for next
+  week, and how much is **safe to spend**. It arrives by email every Sunday, shows in the
+  dashboard's *This week* panel, and `make week` prints it any time.
+  ```bash
+  make bills-import                 # loads bills.local.csv (git-ignored; format in scripts/bills.py)
+  make plan-settings ARGS="--income 800 --payday fri --cap 350"
+  make week                         # this week's plan
+  make bills                        # every bill: next due, last paid
+  ```
+  Bills and settings can also be added or edited in the dashboard sidebar.
 - **Budgets:** in the dashboard sidebar open **Budgets**, pick *Overall* or a category, enter a
   monthly limit and **Save** (or **Remove**). Progress bars show spent vs limit and whether you're
   above the straight-line pace for the month. Budgets cover all accounts together.
