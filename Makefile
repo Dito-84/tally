@@ -20,11 +20,14 @@ validate: lint test
 build:
 	sam build
 
-deploy-guided: build   ## first deploy: prompts for AlertEmail and saves answers to samconfig.toml
-	sam deploy --guided --profile $(PROFILE) --region $(REGION)
+# Personal deploy settings (your email, budget) live in samconfig.local.toml, which git ignores.
+LOCAL_CFG = --config-file samconfig.local.toml
+
+deploy-guided: build   ## first deploy: prompts for AlertEmail etc. and saves answers to samconfig.local.toml
+	sam deploy --guided $(LOCAL_CFG) --profile $(PROFILE) --region $(REGION)
 
 deploy: build
-	sam deploy --profile $(PROFILE) --region $(REGION)
+	sam deploy $(LOCAL_CFG) --profile $(PROFILE) --region $(REGION)
 
 claim:              ## exchange a SimpleFIN setup token and store it in SSM
 	python3 scripts/claim_simplefin.py --profile $(PROFILE) --region $(REGION) --check

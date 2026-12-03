@@ -40,7 +40,7 @@ make claim PROFILE=default        # a setup token can only be claimed once
 
 **4. Deploy**
 ```bash
-make deploy-guided                # prompts for AlertEmail, budget and thresholds; saves them to samconfig.toml
+make deploy-guided                # prompts for AlertEmail, budget and thresholds; saves them to samconfig.local.toml (git-ignored)
 ```
 Confirm the SNS subscription email AWS sends you. The heartbeat alarm starts in ALARM until
 the first sync succeeds; this is expected.
@@ -60,7 +60,7 @@ make dashboard                    # http://localhost:8501
   overwritten by later syncs.
 - **Add a rule** in the dashboard sidebar (e.g. "PLEAT SUPPLY" → Business (Pleat)). Rules
   apply to transactions that arrive after you add them.
-- **Change thresholds** with `make deploy` after editing `parameter_overrides` in `samconfig.toml`.
+- **Change thresholds** with `make deploy` after editing `parameter_overrides` in `samconfig.local.toml`.
 
 ## Dashboard IAM permissions
 

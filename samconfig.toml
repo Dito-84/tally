@@ -13,5 +13,6 @@ capabilities = "CAPABILITY_IAM"
 resolve_s3 = true
 confirm_changeset = true
 fail_on_empty_changeset = false
-# parameter_overrides is written here by `make deploy-guided`, e.g.:
-# parameter_overrides = "AlertEmail=\"you@example.com\" MonthlyBudget=\"1500\""
+# Shared, non-personal defaults only. `make deploy-guided` writes your answers
+# (AlertEmail, budget, thresholds) to samconfig.local.toml, which is git-ignored
+# so your email never lands in a public repo.
