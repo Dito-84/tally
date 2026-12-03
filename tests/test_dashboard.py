@@ -39,7 +39,12 @@ def seeded(monkeypatch):
             {"id": "B", "posted": ts, "amount": "-6.50", "description": "STARBUCKS STORE 123"},
             {"id": "C", "posted": ts, "amount": "-3.00", "description": "POS 99 MYSTERY"},
         ]
-        svc, *_ = _service(repo, [account_set(transactions=txns)])
+        payload = account_set(transactions=txns)
+        payload["accounts"].append({
+            **payload["accounts"][0], "id": "ACT-2", "name": "Spending", "balance": "500.00",
+            "transactions": [{"id": "S1", "posted": ts, "amount": "-42.00", "description": "SHELL OIL 123"}],
+        })
+        svc, *_ = _service(repo, [payload])
         svc.run(now)
         yield datetime.fromtimestamp(ts, ZoneInfo("America/New_York")).strftime("%Y-%m")
 
@@ -52,3 +57,28 @@ def test_dashboard_renders_with_clickable_category_chart(seeded):
     assert not at.exception, at.exception
     assert any(h.value == "Spending by category" for h in at.subheader)
     assert any(h.value == "Transactions" for h in at.subheader)
+
+
+def _metric(at, label):
+    return next(m.value for m in at.metric if m.label == label)
+
+
+def test_clicking_an_account_filters_to_its_transactions(seeded):
+    at = AppTest.from_file(APP, default_timeout=30)
+    at.run()
+    at.sidebar.selectbox[0].set_value(seeded).run()
+    assert _metric(at, "Transactions") == "4"
+
+    at.button(key="acct_ACT-2").click().run()
+    assert not at.exception, at.exception
+    assert _metric(at, "Transactions") == "1"
+    assert _metric(at, "Spent") == "$42.00"
+    assert "Example Bank Spending" in at.info[0].value
+
+    at.button(key="acct_ACT-2").click().run()  # clicking the selected account again clears the filter
+    assert _metric(at, "Transactions") == "4"
+    assert not at.info
+
+    at.button(key="acct_ACT-1").click().run()
+    at.button(key="acct_all").click().run()
+    assert _metric(at, "Transactions") == "4"

@@ -1,6 +1,6 @@
 from decimal import Decimal
 
-from tally.report import is_spend, merchant_breakdown
+from tally.report import account_label, is_spend, merchant_breakdown
 
 ITEMS = [
     {"merchant": "PUBLIX", "amount": Decimal("-40.00"), "category": "Groceries"},
@@ -39,3 +39,9 @@ def test_is_spend():
     assert not is_spend({"amount": "1", "category": "Dining"})
     assert not is_spend({"amount": "-1", "category": "Transfers"})
     assert not is_spend({"amount": "-1", "category": "Income"})
+
+
+def test_account_label():
+    assert account_label({"org_name": "Fidelity", "name": "Spending (0061)"}) == "Fidelity Spending (0061)"
+    assert account_label({"org_name": None, "name": "Checking"}) == "Checking"
+    assert account_label({"account_id": "ACT-9"}) == "ACT-9"

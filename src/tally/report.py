@@ -15,6 +15,11 @@ def is_spend(item: dict[str, Any]) -> bool:
     return Decimal(str(item["amount"])) < 0 and item.get("category") not in NON_SPENDING
 
 
+def account_label(account: dict[str, Any]) -> str:
+    """Display name for an account: institution + account name, e.g. "Fidelity Spending (0061)"."""
+    return f"{account.get('org_name') or ''} {account.get('name') or account.get('account_id', '')}".strip()
+
+
 def merchant_breakdown(items: Iterable[dict[str, Any]], category: str) -> list[dict[str, Any]]:
     """Spending in one category grouped by merchant, largest total first.
 
