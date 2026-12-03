@@ -20,3 +20,13 @@ jobs:
       - run: ruff check src tests scripts
       - run: cfn-lint template.yaml
       - run: pytest
+
+  secret-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # full history, so secrets added and later deleted are caught
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

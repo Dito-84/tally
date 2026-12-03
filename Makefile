@@ -2,7 +2,7 @@ PROFILE ?= default
 REGION  ?= us-east-1
 STACK   ?= tally
 
-.PHONY: install test lint validate build deploy deploy-guided claim invoke logs dashboard
+.PHONY: install hooks secrets-scan test lint validate build deploy deploy-guided claim invoke logs dashboard
 
 install:            ## create .venv with dev + dashboard deps (needs Python 3.12+)
 	@python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 12) else "Python 3.12+ required, found " + sys.version.split()[0] + ". Run: conda create -n tally python=3.12 -y && conda activate tally")'
@@ -12,6 +12,12 @@ install:            ## create .venv with dev + dashboard deps (needs Python 3.12
 	# --only-binary makes pip pick the newest prebuilt version instead of compiling Rust/OpenSSL.
 	.venv/bin/pip install --only-binary=cryptography -e ".[dev,dashboard]"
 
+hooks:              ## install git pre-commit hooks that block secrets
+	pre-commit install
+
+secrets-scan:       ## scan the working tree against the baseline (CI also runs gitleaks on full history)
+	git ls-files -z | xargs -0 detect-secrets-hook --baseline .secrets.baseline --exclude-files '^tests/'
+
 test:
 	pytest
 
@@ -19,7 +25,7 @@ lint:
 	ruff check src tests scripts dashboard
 	cfn-lint template.yaml
 
-validate: lint test
+validate: lint secrets-scan test
 	sam validate --lint
 
 build:
