@@ -27,7 +27,8 @@ aws configure                     # or: aws configure sso
 make install && source .venv/bin/activate
 make validate                     # lint + tests + template validation
 ```
-Anaconda note: run `conda deactivate` first, or make the `.venv` with a Python 3.12+ interpreter.
+Python 3.12+ is required. macOS's built-in `python3` is older, so with Anaconda create an env first:
+`conda create -n tally python=3.12 -y && conda activate tally`, then `make install`.
 
 **2. Bank connection.** Sign up at <https://bridge.simplefin.org> ($15/yr), connect your
 bank(s), then create a **setup token** for a new app.
