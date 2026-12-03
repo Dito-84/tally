@@ -13,12 +13,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+import altair as alt  # noqa: E402
 import boto3  # noqa: E402
 import pandas as pd  # noqa: E402
 import streamlit as st  # noqa: E402
 
 from tally.alerts import month_spend  # noqa: E402
 from tally.categorize import CATEGORIES, NON_SPENDING, Rule  # noqa: E402
+from tally.report import merchant_breakdown  # noqa: E402
 from tally.repository import Repository  # noqa: E402
 
 TABLE = os.environ.get("TALLY_TABLE", "tally")
@@ -64,15 +66,44 @@ df = pd.DataFrame(items)
 df["amount"] = df["amount"].astype(float)
 df = df.sort_values("local_date", ascending=False)
 
-# ---- Spending by category
+# ---- Spending by category (click a bar to drill into it)
 spend = df[(df["amount"] < 0) & (~df["category"].isin(NON_SPENDING))]
+selected_cat = None
 if not spend.empty:
     by_cat = (-spend.groupby("category")["amount"].sum()).sort_values(ascending=False)
+    chart_df = by_cat.rename("spent").reset_index()
+    pick = alt.selection_point(name="pick", fields=["category"])
+    chart = (
+        alt.Chart(chart_df)
+        .mark_bar()
+        .encode(
+            x=alt.X("spent:Q", title="Spent ($)"),
+            y=alt.Y("category:N", sort="-x", title=None),
+            opacity=alt.condition(pick, alt.value(1.0), alt.value(0.35)),
+            tooltip=["category", alt.Tooltip("spent:Q", format="$,.2f")],
+        )
+        .add_params(pick)
+        .properties(height=alt.Step(36))  # 36 px per bar: easy to click or tap
+    )
     st.subheader("Spending by category")
-    st.bar_chart(by_cat, horizontal=True)
+    st.caption("Click a bar to see its merchants and transactions. Click empty space to clear.")
+    event = st.altair_chart(chart, on_select="rerun", key="by_cat", use_container_width=True)
+    picked = (event.selection.get("pick") or []) if event else []
+    if picked and picked[0].get("category") in set(chart_df["category"]):
+        selected_cat = picked[0]["category"]
+
+if selected_cat:
+    st.subheader(f"{selected_cat}: by merchant")
+    rows = merchant_breakdown(items, selected_cat)
+    st.dataframe(
+        pd.DataFrame(rows).astype({"total": float}),
+        column_config={"total": st.column_config.NumberColumn("total", format="$%.2f")},
+        hide_index=True, use_container_width=True,
+    )
+    df = df[df["category"] == selected_cat]
 
 # ---- Transactions, with editable category
-st.subheader("Transactions")
+st.subheader(f"Transactions: {selected_cat}" if selected_cat else "Transactions")
 view = df[["local_date", "merchant", "description", "amount", "category", "category_source", "pending",
            "account_id", "txn_id"]].reset_index(drop=True)
 edited = st.data_editor(
