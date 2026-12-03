@@ -1,0 +1,41 @@
+from decimal import Decimal
+
+from tally.report import is_spend, merchant_breakdown
+
+ITEMS = [
+    {"merchant": "PUBLIX", "amount": Decimal("-40.00"), "category": "Groceries"},
+    {"merchant": "PUBLIX", "amount": Decimal("-10.50"), "category": "Groceries"},
+    {"merchant": "ALDI", "amount": Decimal("-60.00"), "category": "Groceries"},
+    {"merchant": "PUBLIX", "amount": Decimal("5.00"), "category": "Groceries"},  # refund: not spend
+    {"merchant": "SHELL", "amount": Decimal("-30.00"), "category": "Gas"},
+    {"merchant": "AMEX EPAYMENT", "amount": Decimal("-500.00"), "category": "Transfers"},
+    {"merchant": "", "description": "POS 1234", "amount": Decimal("-3.00"), "category": "Uncategorized"},
+]
+
+
+def test_breakdown_groups_by_merchant_largest_first():
+    assert merchant_breakdown(ITEMS, "Groceries") == [
+        {"merchant": "ALDI", "transactions": 1, "total": Decimal("60.00")},
+        {"merchant": "PUBLIX", "transactions": 2, "total": Decimal("50.50")},
+    ]
+
+
+def test_breakdown_excludes_other_categories_and_non_spending():
+    assert merchant_breakdown(ITEMS, "Transfers") == []
+    assert merchant_breakdown(ITEMS, "Dining") == []
+
+
+def test_breakdown_falls_back_to_description_for_blank_merchant():
+    assert merchant_breakdown(ITEMS, "Uncategorized")[0]["merchant"] == "POS 1234"
+
+
+def test_breakdown_ties_sort_by_name():
+    items = [{"merchant": m, "amount": "-5", "category": "Dining"} for m in ("ZAXBYS", "ARBYS")]
+    assert [r["merchant"] for r in merchant_breakdown(items, "Dining")] == ["ARBYS", "ZAXBYS"]
+
+
+def test_is_spend():
+    assert is_spend({"amount": "-1", "category": "Dining"})
+    assert not is_spend({"amount": "1", "category": "Dining"})
+    assert not is_spend({"amount": "-1", "category": "Transfers"})
+    assert not is_spend({"amount": "-1", "category": "Income"})
