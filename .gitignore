@@ -8,6 +8,8 @@
 # Personal deploy settings (alert email, thresholds) written by `make deploy-guided`
 samconfig.local.toml
 *.local.toml
+# Personal bill list for `make bills-import`
+*.local.csv
 # Keys, certificates, keystores
 *.pem
 *.key

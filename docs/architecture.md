@@ -20,6 +20,7 @@ options considered and why the chosen one wins for *this* workload.
 | F4 | Detect recurring charges (subscriptions, bills) and flag *new* ones |
 | F5 | Alert on: sync failure, large transactions, budgets at 80% and over (overall and per category), low balance, new recurring charges |
 | F6 | Show month-to-date spend by category, transactions, balances, and recurring charges |
+| F7 | Track bills and their due dates, and plan each week: what's safe to spend while every bill stays covered (Sunday email, dashboard, `make week`) |
 
 ### Out of scope (v1)
 Bill negotiation and subscription cancellation (Rocket Money does these with people and partner
@@ -201,6 +202,28 @@ system rather than a category here. A test guards the category list against this
   alert (review F-09); its marker key changed, so an existing stack may send one extra over-budget
   email in the month it upgrades.
 
+### ADR-13 · Bills and the weekly plan (2026-12-03)
+| Option | Verdict |
+|---|---|
+| **Bills list + due dates learned from matched payments** | ✅ **Chosen.** The user lists bills once (dashboard or a git-ignored CSV); each sync matches charges to them, so "next due" comes from the last real payment |
+| Recurring-charge detection only | Needs 3 occurrences (~3 months) and can't know one-offs, bills every 2 months, or bills not yet paid |
+| A calendar of typed-in due dates | Drifts from reality; no way to notice a missed payment |
+
+- **Matching:** a charge belongs to a bill whose text pattern is in its description (`A\|B` for
+  several); when several match (Apple Music and iCloud both bill as `APPLE.COM/BILL`) the
+  closest amount wins. A bill with no pattern matches its exact amount only, so a varying bill
+  (the Amex minimum) needs a pattern. One-offs (a planned Zelle) use their date.
+- **Next due** = last payment + the bill's interval, on its due day if set; a payment made early
+  counts for that cycle. A bill more than 3 days past due with no payment seen is flagged.
+- **Plan:** *safe to spend this week* = cash in the bills account + this week's deposits −
+  this week's bills − next week's shortfall (its bills + a week of spending − its deposits) −
+  bills with no known date − a buffer. *Spend up to* = the lower of that and the weekly cap.
+  A 14-day day-by-day projection shows the lowest balance if the plan is followed.
+- **Delivery:** the Sunday sync emails the plan once per ISO week (marker after a successful
+  send); the dashboard shows a *This week* panel; `make week` prints it.
+- **Assumptions to know:** deposits are one fixed amount on one weekday; bills are paid from
+  one account. Uneven income means updating the weekly deposit in the dashboard.
+
 ---
 
 ## 4. Data model (single table `tally`)
@@ -213,6 +236,8 @@ system rather than a category here. A test guards the category list against this
 | Recurring charge | `RECUR` | `MERCH#<merchant>` | — | — |
 | Sync state | `SYNC` | `STATE` | — | — |
 | Budget | `BUDGETS` | `BUDGET#<category or __overall__>` | — | — |
+| Bill | `BILLS` | `BILL#<slug>` (one-offs add `-YYYY-MM-DD`) | — | — |
+| Weekly plan settings | `PLAN` | `SETTINGS` | — | — |
 | Alert sent marker | `ALERT` | `<kind>#YYYY-MM` | — | — |
 
 | Access pattern | How |
