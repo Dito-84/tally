@@ -4,6 +4,10 @@ updates:
   - package-ecosystem: pip
     directory: /
     schedule: { interval: weekly }
+    ignore:
+      # 49+ ships no Intel-Mac builds, so `make install` would fail on the dev Mac.
+      - dependency-name: cryptography
+        versions: [">=49"]
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
