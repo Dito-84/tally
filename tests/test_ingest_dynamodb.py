@@ -1,5 +1,6 @@
 """End-to-end ingest against a moto-mocked DynamoDB table with the real key schema."""
 
+import dataclasses
 from datetime import timedelta
 from decimal import Decimal
 
@@ -9,7 +10,7 @@ from moto import mock_aws
 
 from fixtures import DAY, NOW, NOW_TS, account_set
 from tally.config import Settings
-from tally.ingest import FatalProviderError, IngestService, compute_window
+from tally.ingest import PROVIDER_MAX_RANGE_DAYS, FatalProviderError, IngestService, compute_window
 from tally.repository import Repository
 
 SETTINGS = Settings(
@@ -75,7 +76,7 @@ def test_first_run_backfills_stores_and_alerts_low_balance(repo):
     svc, provider, store, outbox = _service(repo, [account_set(balance="42.10")])
     summary = svc.run(NOW)
 
-    assert provider.calls[0][0] == NOW_TS - 60 * DAY  # initial backfill
+    assert provider.calls[0][0] == NOW_TS - 44 * DAY  # initial backfill
     assert summary.transactions_seen == 3 and summary.new_transactions == 3
     assert len(store.objects) == 1 and next(iter(store.objects)).startswith("raw/simplefin/dt=2026-11-30/")
 
@@ -144,4 +145,19 @@ def test_fatal_error_fails_run_and_keeps_sync_state(repo):
 
 def test_window_is_capped():
     start, end = compute_window(NOW_TS, NOW_TS - 365 * DAY, SETTINGS)
-    assert start == NOW_TS - 90 * DAY and end == NOW_TS + DAY
+    assert start == NOW_TS - 44 * DAY and end == NOW_TS + DAY
+
+
+@pytest.mark.parametrize("last_success_days_ago", [None, 1, 30, 44, 45, 365])
+@pytest.mark.parametrize("overrides", [
+    {},
+    {"initial_backfill_days": 60, "max_window_days": 90},  # pre-fix values, e.g. an old samconfig
+    {"initial_backfill_days": 365, "max_window_days": 365, "overlap_days": 60},
+])
+def test_request_span_never_exceeds_simplefin_45_day_limit(last_success_days_ago, overrides):
+    # SimpleFIN Bridge fails the request with gen.api when end - start > 45 days.
+    s = dataclasses.replace(SETTINGS, **overrides)
+    last = None if last_success_days_ago is None else NOW_TS - last_success_days_ago * DAY
+    start, end = compute_window(NOW_TS, last, s)
+    assert 0 < end - start <= PROVIDER_MAX_RANGE_DAYS * DAY
+    assert end == NOW_TS + DAY

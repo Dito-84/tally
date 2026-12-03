@@ -154,6 +154,7 @@ not rejected.
 | Money precision | `Decimal` end to end; amounts arrive as numeric strings and are never converted to float |
 | Pending → posted | Pending transactions are stored with `pending=true`. Each run deletes stored pending items in the fetched window that the provider no longer returns. This handles banks that issue a new ID when a charge posts |
 | Late-arriving data | Each run re-fetches a **10-day overlap** before the last successful sync |
+| Provider date range | SimpleFIN Bridge rejects a `start-date`..`end-date` span over 45 days (`gen.api`). Every request is clamped to ≤45 days (first-run backfill 44 days). An outage longer than ~44 days leaves a gap; deeper history would need several chunked requests (not built) |
 | Month boundaries | Dates are bucketed in `America/New_York`, not UTC — a 9 pm purchase on the 31st belongs to that month |
 | Manual edits | Category writes use `if_not_exists`, so a sync never overwrites a category once it's set; manual edits set `category_source=manual` |
 | Partial failures | Connection- or account-level errors (`con.*`, `act.*`) are alerted on but don't abort the run; general and auth errors (`gen.*`) fail the run |
@@ -241,7 +242,7 @@ account-level.
 | Risk | Likelihood | Mitigation |
 |---|---|---|
 | A bank connection breaks (MFA change, institution update) | Medium | `con.*` errors trigger an alert with the provider's message; fix it in the SimpleFIN UI |
-| SimpleFIN service limits on request rate or date range (not documented in the protocol) | Low–Med | One request per day; initial backfill is configurable (default 60 days); window capped at 90 days |
+| SimpleFIN service limits on request rate or date range (not documented in the protocol) | Low–Med | One request per day. **Date range: the Bridge rejects spans over 45 days** (seen on the first live sync, 2026-12-03), so every request is clamped to ≤45 days in code: first-run backfill 44 days, catch-up after an outage at most 44 days |
 | Pending charges change ID when they post | Medium | Stale-pending reconciliation (ADR-09) |
 | Access URL leaks | Low | SSM SecureString, never logged; revoke the token in SimpleFIN and re-claim |
 | Merchant normalization groups unrelated charges | Low | Heuristic is unit-tested and replaceable; recurring detection also requires stable amounts |
