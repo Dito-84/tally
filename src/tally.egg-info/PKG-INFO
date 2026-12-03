@@ -1,0 +1,16 @@
+Metadata-Version: 2.4
+Name: tally
+Version: 0.1.0
+Summary: Personal transaction sync, categorization and alerts on AWS serverless.
+Requires-Python: >=3.12
+Provides-Extra: dev
+Requires-Dist: pytest>=8; extra == "dev"
+Requires-Dist: moto[dynamodb]>=5; extra == "dev"
+Requires-Dist: boto3>=1.34; extra == "dev"
+Requires-Dist: ruff>=0.6; extra == "dev"
+Requires-Dist: cfn-lint>=1; extra == "dev"
+Requires-Dist: tzdata; extra == "dev"
+Provides-Extra: dashboard
+Requires-Dist: streamlit>=1.40; extra == "dashboard"
+Requires-Dist: pandas>=2; extra == "dashboard"
+Requires-Dist: boto3>=1.34; extra == "dashboard"
