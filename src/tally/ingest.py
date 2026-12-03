@@ -15,10 +15,11 @@ from .categorize import categorize
 from .config import Settings
 from .models import ProviderError, normalize_merchant, parse_account_set
 from .recurring import Charge, detect_recurring
-from .repository import Repository
+from .repository import UPSERT_NEW, UPSERT_POSTED, Repository
 
 log = logging.getLogger(__name__)
 DAY = 86_400
+ALERT_RECENCY_DAYS = 5  # large-charge alerts only for charges dated within this many days
 
 
 class Provider(Protocol):
@@ -108,10 +109,14 @@ class IngestService:
             day = t.local_date(self.s.timezone, fallback_ts=now_ts)
             merchant = normalize_merchant(t.description)
             category, source = categorize(t.description, t.amount, rules)
-            if self.repo.upsert_transaction(t, day, merchant, category, source):
+            status = self.repo.upsert_transaction(t, day, merchant, category, source)
+            if status == UPSERT_NEW:
                 new_count += 1
-                if not t.pending:
-                    new_posted.append({"merchant": merchant, "amount": t.amount, "local_date": day.isoformat()})
+            # Alert on a charge once, when it first appears as posted: brand new, or a pending
+            # charge that just posted under the same id. Skip backfilled history (first run).
+            just_posted = (status == UPSERT_NEW and not t.pending) or status == UPSERT_POSTED
+            if just_posted and (today - day).days <= ALERT_RECENCY_DAYS:
+                new_posted.append({"merchant": merchant, "amount": t.amount, "local_date": day.isoformat()})
 
         removed = self._reconcile_pending(accounts, fetched_ids, errors)
 
@@ -129,10 +134,16 @@ class IngestService:
         self.repo.replace_recurring(recurring)
 
         this_month = [i for i in history if i["local_date"].startswith(f"{today:%Y-%m}")]
+        spent = month_spend(this_month)
+        over_budget = self.s.monthly_budget is not None and spent > self.s.monthly_budget
+        # Over-budget is emailed once per month, not every day for the rest of the month.
+        budget_period = f"{today:%Y-%m}"
+        alert_over_budget = over_budget and not self.repo.alert_sent("over-budget", budget_period)
         digest = build_digest(
             DigestInput(
                 month_label=f"{today:%B %Y}",
-                month_spend=month_spend(this_month),
+                month_spend=spent,
+                alert_over_budget=alert_over_budget,
                 monthly_budget=self.s.monthly_budget,
                 large_threshold=self.s.large_txn_threshold,
                 low_balance_threshold=self.s.low_balance_threshold,
@@ -144,6 +155,8 @@ class IngestService:
         )
         if digest:
             self.notifier.publish(*digest)
+            if alert_over_budget:
+                self.repo.mark_alert_sent("over-budget", budget_period)
 
         summary = RunSummary(
             window_start=start, window_end=end, accounts=len(accounts), transactions_seen=len(txns),

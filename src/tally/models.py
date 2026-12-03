@@ -30,6 +30,10 @@ class Transaction:
     description: str
     pending: bool
 
+    @property
+    def has_provider_date(self) -> bool:
+        return bool(self.posted_ts or self.transacted_ts)
+
     def effective_ts(self, fallback_ts: int) -> int:
         """Best timestamp for bucketing: posted, else transacted, else the fetch time."""
         return self.posted_ts or self.transacted_ts or fallback_ts
@@ -78,7 +82,7 @@ def normalize_merchant(description: str) -> str:
             text = text[len(prefix):].strip()
             break
     kept: list[str] = []
-    for token in re.split(r"[^A-Z0-9&']+", text):
+    for token in re.split(r"[^\w&']+", text):  # \w keeps accented letters (CAFÉ)
         if not token or token in _STOPWORDS:
             continue
         if any(c.isdigit() for c in token):

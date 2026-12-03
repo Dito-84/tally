@@ -15,7 +15,7 @@ src/handlers/     Lambda entry point (thin AWS wiring)
 template.yaml     all infrastructure
 scripts/          claim_simplefin.py: one-time token claim into SSM
 dashboard/        local Streamlit dashboard (no public endpoint)
-tests/            38 tests, including end-to-end ingest against moto DynamoDB
+tests/            57 tests: unit, edge-case and end-to-end ingest against moto DynamoDB
 ```
 
 ## Setup (macOS)
@@ -59,8 +59,11 @@ make dashboard                    # http://localhost:8501
   newly detected recurring charges. Quiet days send nothing.
 - **Fix a category** in the dashboard's transaction table. Manual edits are never
   overwritten by later syncs.
-- **Add a rule** in the dashboard sidebar (e.g. "PLEAT SUPPLY" → Business (Pleat)). Rules
-  apply to transactions that arrive after you add them.
+- **Add a rule** in the dashboard sidebar (e.g. "PLEAT SUPPLY" → Business (Pleat)). New
+  transactions use it automatically; click **Re-apply rules** to update past ones (manual
+  edits are kept).
+- **The dashboard is private to your Mac.** It listens only on `127.0.0.1`, so other devices
+  on your Wi-Fi can't open it.
 - **Change thresholds** with `make deploy` after editing `parameter_overrides` in `samconfig.local.toml`.
 
 ## Dashboard IAM permissions

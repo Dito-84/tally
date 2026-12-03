@@ -33,9 +33,18 @@ class SimpleFinPaymentRequired(SimpleFinError):
 Opener = Callable[[urllib.request.Request, float], object]
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Refuse redirects. urllib would otherwise replay the Authorization header to
+    whatever host a redirect points at, leaking the bank-data credentials."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.HTTPError(req.full_url, code, "Redirect refused", headers, fp)
+
+
 def _default_opener(request: urllib.request.Request, timeout: float):
     context = ssl.create_default_context()  # verifies certificates and hostnames
-    return urllib.request.urlopen(request, timeout=timeout, context=context)
+    opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=context), _NoRedirect())
+    return opener.open(request, timeout=timeout)
 
 
 def decode_setup_token(setup_token: str) -> str:

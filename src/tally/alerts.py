@@ -21,16 +21,30 @@ class DigestInput:
     accounts: list[Account] = field(default_factory=list)
     new_recurring: list[RecurringCharge] = field(default_factory=list)
     errors: list[ProviderError] = field(default_factory=list)
+    alert_over_budget: bool = True  # False once this month's over-budget email went out
 
 
 def month_spend(items: list[dict]) -> Decimal:
-    """Total money out for a month, excluding transfers and income."""
+    """Net spending for a month: charges minus refunds, excluding transfers and income.
+
+    A refund (positive amount) in a spending category reduces the total; never below zero.
+    """
     total = Decimal(0)
     for i in items:
-        amount = Decimal(str(i["amount"]))
-        if amount < 0 and i.get("category") not in NON_SPENDING:
-            total += -amount
-    return total
+        if i.get("category") in NON_SPENDING:
+            continue
+        total -= Decimal(str(i["amount"]))
+    return max(total, Decimal(0))
+
+
+# Credit cards normally carry a balance owed, which SimpleFIN reports as negative.
+# Low-balance alerts only make sense for cash accounts.
+_CREDIT_HINTS = ("CREDIT", "CARD", "VISA", "MASTERCARD", "AMEX", "AMERICAN EXPRESS", "DISCOVER", "LOAN", "MORTGAGE")
+
+
+def is_cash_account(a: Account) -> bool:
+    name = f"{a.org_name} {a.name}".upper()
+    return not any(h in name for h in _CREDIT_HINTS)
 
 
 def _money(value: Decimal) -> str:
@@ -64,7 +78,7 @@ def build_digest(d: DigestInput) -> tuple[str, str] | None:
             lines = [f"  - {t['local_date']}  {t['merchant']}  {_money(Decimal(str(t['amount'])))}" for t in large]
             sections.append(f"Charges of {_money(d.large_threshold)} or more:\n" + "\n".join(lines))
 
-    if d.monthly_budget is not None and d.month_spend > d.monthly_budget:
+    if d.alert_over_budget and d.monthly_budget is not None and d.month_spend > d.monthly_budget:
         flags.append("over budget")
         sections.append(
             f"Over budget for {d.month_label}: spent {_money(d.month_spend)} of "
@@ -72,7 +86,7 @@ def build_digest(d: DigestInput) -> tuple[str, str] | None:
         )
 
     if d.low_balance_threshold is not None:
-        low = [a for a in d.accounts if _spendable(a) < d.low_balance_threshold]
+        low = [a for a in d.accounts if is_cash_account(a) and _spendable(a) < d.low_balance_threshold]
         if low:
             flags.append("low balance")
             lines = [f"  - {a.org_name} {a.name}: {_money(_spendable(a))}" for a in low]

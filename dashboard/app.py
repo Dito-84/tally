@@ -109,4 +109,11 @@ with st.sidebar.expander("Add a categorization rule"):
     category = st.selectbox("Category", CATEGORIES)
     if st.button("Add rule") and pattern.strip():
         repo.put_user_rule(Rule(pattern.strip(), category, priority=50))
-        st.success("Rule saved. It applies to new transactions from the next sync.")
+        st.success("Rule saved. New transactions use it from the next sync.")
+
+with st.sidebar.expander("Re-apply rules to past transactions"):
+    st.caption("Re-categorizes the last 12 months with your current rules. Manual edits are kept.")
+    if st.button("Re-apply rules"):
+        n = repo.apply_rules_to_history(months, repo.list_user_rules())
+        st.success(f"Updated {n} transaction(s).")
+        st.rerun()

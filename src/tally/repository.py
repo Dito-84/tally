@@ -20,6 +20,9 @@ class SyncState:
     last_success_ts: int | None
 
 
+UPSERT_NEW, UPSERT_POSTED, UPSERT_UPDATED = "new", "posted", "updated"
+
+
 def month_key(day: date) -> str:
     return f"MONTH#{day:%Y-%m}"
 
@@ -65,21 +68,32 @@ class Repository:
     # --- transactions --------------------------------------------------------
     def upsert_transaction(
         self, t: Transaction, local_day: date, merchant: str, category: str, category_source: str
-    ) -> bool:
-        """Idempotent upsert. Returns True if the item did not exist before.
+    ) -> str:
+        """Idempotent upsert. Returns UPSERT_NEW, UPSERT_POSTED (was pending, now posted)
+        or UPSERT_UPDATED.
 
         Provider-owned fields are always refreshed (a pending charge can change amount or
         date when it posts). Category fields are set only if absent, so manual edits stick.
+        A pending item with no provider timestamp keeps the date it was first seen, so it
+        doesn't drift forward one day per sync.
         """
-        always = {
-            "type": "txn", "account_id": t.account_id, "txn_id": t.txn_id,
-            "posted_ts": t.posted_ts, "local_date": local_day.isoformat(), "amount": t.amount,
-            "description": t.description, "merchant": merchant, "pending": t.pending,
+        dated = {
+            "local_date": local_day.isoformat(),
             "GSI1PK": month_key(local_day),
             "GSI1SK": f"{local_day.isoformat()}#{t.account_id}#{t.txn_id}",
-            "GSI2PK": f"MERCH#{merchant}", "GSI2SK": local_day.isoformat(),
+            "GSI2SK": local_day.isoformat(),
+        }
+        always = {
+            "type": "txn", "account_id": t.account_id, "txn_id": t.txn_id,
+            "posted_ts": t.posted_ts, "amount": t.amount,
+            "description": t.description, "merchant": merchant, "pending": t.pending,
+            "GSI2PK": f"MERCH#{merchant}",
         }
         only_if_absent = {"category": category, "category_source": category_source}
+        if t.has_provider_date:
+            always.update(dated)
+        else:
+            only_if_absent.update(dated)
         # Placeholders for every attribute name, so DynamoDB reserved words never bite.
         names: dict[str, str] = {}
         values: dict[str, Any] = {}
@@ -97,7 +111,12 @@ class Repository:
             ExpressionAttributeValues=values,
             ReturnValues="ALL_OLD",  # empty when the item is new
         )
-        return not resp.get("Attributes")
+        old = resp.get("Attributes")
+        if not old:
+            return UPSERT_NEW
+        if old.get("pending") and not t.pending:
+            return UPSERT_POSTED
+        return UPSERT_UPDATED
 
     def list_pending_ids(self, account_id: str) -> set[str]:
         items = self._query_all(
@@ -125,6 +144,38 @@ class Repository:
             ExpressionAttributeNames={"#c": "category", "#s": "category_source"},
             ExpressionAttributeValues={":c": category, ":s": "manual"},
         )
+
+    def apply_rules_to_history(self, months: list[str], rules: list[Rule]) -> int:
+        """Re-categorize past transactions with the current rules (user + defaults).
+
+        Never touches manual edits. Returns how many transactions changed category.
+        """
+        from .categorize import categorize  # local import: avoids a cycle at module load
+
+        changed = 0
+        for month in months:
+            for item in self.query_month(month):
+                if item.get("category_source") == "manual":
+                    continue
+                category, source = categorize(item.get("description", ""), to_decimal(item["amount"]), rules)
+                if category != item.get("category"):
+                    self._t.update_item(
+                        Key={"PK": f"ACCT#{item['account_id']}", "SK": f"TXN#{item['txn_id']}"},
+                        UpdateExpression="SET #c = :c, #s = :s",
+                        ConditionExpression="attribute_exists(PK) AND #s <> :manual",
+                        ExpressionAttributeNames={"#c": "category", "#s": "category_source"},
+                        ExpressionAttributeValues={":c": category, ":s": source, ":manual": "manual"},
+                    )
+                    changed += 1
+        return changed
+
+    # --- alert de-duplication -------------------------------------------------
+    def alert_sent(self, kind: str, period: str) -> bool:
+        return "Item" in self._t.get_item(Key={"PK": "ALERT", "SK": f"{kind}#{period}"})
+
+    def mark_alert_sent(self, kind: str, period: str) -> None:
+        """Called only after the email is published, so a failed send is retried next run."""
+        self._t.put_item(Item={"PK": "ALERT", "SK": f"{kind}#{period}"})
 
     # --- rules ---------------------------------------------------------------
     def list_user_rules(self) -> list[Rule]:

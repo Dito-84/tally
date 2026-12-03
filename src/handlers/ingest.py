@@ -47,14 +47,14 @@ class SnsNotifier:
 
 
 def handler(event, context):
-    service = IngestService(
-        settings=_SETTINGS,
-        provider=SimpleFinClient(_get_access_url()),
-        repo=Repository(_table),
-        raw_store=S3RawStore(_SETTINGS.raw_bucket),
-        notifier=SnsNotifier(_SETTINGS.alert_topic_arn),
-    )
     try:
+        service = IngestService(
+            settings=_SETTINGS,
+            provider=SimpleFinClient(_get_access_url()),
+            repo=Repository(_table),
+            raw_store=S3RawStore(_SETTINGS.raw_bucket),
+            notifier=SnsNotifier(_SETTINGS.alert_topic_arn),
+        )
         return service.run().as_dict()
     except Exception as exc:
         # Tell the human directly; the Errors alarm will also fire.
