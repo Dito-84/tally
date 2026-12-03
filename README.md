@@ -61,7 +61,7 @@ make dashboard                    # http://localhost:8501
   newly detected recurring charges. Quiet days send nothing.
 - **Fix a category** in the dashboard's transaction table. Manual edits are never
   overwritten by later syncs.
-- **Add a rule** in the dashboard sidebar (e.g. "PLEAT SUPPLY" → Business (Pleat)). New
+- **Add a rule** in the dashboard sidebar (e.g. "COSTCO" → Groceries). New
   transactions use it automatically; click **Re-apply rules** to update past ones (manual
   edits are kept).
 - **The dashboard is private to your Mac.** It listens only on `127.0.0.1`, so other devices
@@ -96,5 +96,6 @@ For a least-privilege IAM user or role on your Mac (replace the account ID):
 | Need to rebuild history | Raw responses are in the S3 bucket under `raw/simplefin/dt=…/` |
 
 ## Roadmap
-Claude API fallback for uncategorized merchants · Pleat expense export · remote dashboard
-(CloudFront + Cognito + HTTP API) · Athena "gold" layer. See `docs/architecture.md` §8.
+Claude API fallback for uncategorized merchants · budget by category · savings / emergency-fund
+and debt-payoff tracking · year-end spending summary · remote dashboard (CloudFront + Cognito +
+HTTP API) · Athena "gold" layer. See `docs/architecture.md` §8.

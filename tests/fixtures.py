@@ -25,7 +25,7 @@ def account_set(transactions=None, errlist=None, balance="500.00"):
                     {"id": "T2", "posted": 0, "transacted_at": NOW_TS - 600, "amount": "-6.50",
                      "description": "STARBUCKS STORE 123", "pending": True},
                     {"id": "T3", "posted": NOW_TS - 2 * DAY, "amount": "1200.00",
-                     "description": "PLEAT LAUNDRY PAYROLL"},
+                     "description": "ACME CORP PAYROLL"},
                 ],
             }
         ],

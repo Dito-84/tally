@@ -23,7 +23,8 @@ options considered and why the chosen one wins for *this* workload.
 
 ### Out of scope (v1)
 Bill negotiation and subscription cancellation (Rocket Money does these with people and partner
-deals, not code), multi-user, moving money, investment tracking.
+deals, not code), multi-user, moving money, investment tracking, and business accounts or
+business expenses. Tally covers personal accounts only (decided 2026-12-03; see ADR-10).
 
 ### Non-functional
 | Attribute | Target |
@@ -164,6 +165,11 @@ transactions that stay "Uncategorized" is on the roadmap. It would run only on u
 merchants, cache its answer as a new rule, and send only the merchant description (never
 account data) to the API.
 
+**Personal-only categories (2026-12-03).** The early "Business (Pleat)" category was removed:
+Tally tracks personal accounts only, so every category is personal and business spending never
+mixes into personal budget totals. Business tracking, if ever needed, belongs in a separate
+system rather than a category here. A test guards the category list against this regressing.
+
 ### ADR-11 · Observability
 - **Embedded Metric Format (EMF)** log lines publish `SyncSucceeded`, `TransactionsSeen`,
   `NewTransactions` and `ProviderErrors` with no extra API calls.
@@ -246,6 +252,7 @@ account-level.
 ## 8. Roadmap
 
 1. **v1 (this scaffold):** ingest, categorize, recurring detection, alerts, local dashboard.
-2. **v1.1:** Claude API fallback categorizer; Pleat business-expense tagging and export.
+2. **v1.1:** Claude API fallback categorizer; budget by category; savings / emergency-fund and
+   debt-payoff tracking; year-end personal spending summary.
 3. **v2:** remote dashboard (CloudFront + Cognito + HTTP API), push notifications.
 4. **v2.1:** gold layer — scheduled DynamoDB-to-S3 export, Glue catalog, Athena queries.
