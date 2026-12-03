@@ -18,7 +18,7 @@ options considered and why the chosen one wins for *this* workload.
 | F2 | Store every transaction exactly once, even across re-runs and pending → posted transitions |
 | F3 | Auto-categorize with rules; manual corrections are never overwritten by later syncs |
 | F4 | Detect recurring charges (subscriptions, bills) and flag *new* ones |
-| F5 | Alert on: sync failure, large transactions, monthly budget overrun, low balance, new recurring charges |
+| F5 | Alert on: sync failure, large transactions, budgets at 80% and over (overall and per category), low balance, new recurring charges |
 | F6 | Show month-to-date spend by category, transactions, balances, and recurring charges |
 
 ### Out of scope (v1)
@@ -181,6 +181,26 @@ system rather than a category here. A test guards the category list against this
   to a one-day window.)
 - Logs retained 30 days.
 
+### ADR-12 · Budgets: per category + overall, set in the dashboard (2026-12-03)
+| Option | Verdict |
+|---|---|
+| **DynamoDB items edited in the dashboard** | ✅ **Chosen.** Change a limit in seconds, no redeploy; the Lambda reads them each run (one Query on the `BUDGETS` partition, already allowed by its policy) |
+| Deploy parameters (like the original `MonthlyBudget`) | Needs `sam deploy` for every change; one parameter per category doesn't scale |
+| AWS Budgets | Tracks AWS spend, not bank spending |
+
+- **Monthly** limits for **Overall** and any spending category; they cover all accounts together.
+  Spend uses the same rules as the "Spent" figure: transfers and income never count; refunds net
+  against their own category.
+- **Alerts:** one email when a budget reaches **80%**, one when it goes **over** (each at most
+  once per budget per month; going straight past 100% sends only the "over" email). Markers are
+  written only after the email is sent, so a failed send retries on the next run.
+- **Pace:** the dashboard compares spend with a straight-line share of the limit for the days
+  elapsed ("$X above pace").
+- `MonthlyBudget` (deploy parameter) remains as a fallback overall budget for alerts only when no
+  Overall budget is set in the dashboard. This supersedes the original once-a-month over-budget
+  alert (review F-09); its marker key changed, so an existing stack may send one extra over-budget
+  email in the month it upgrades.
+
 ---
 
 ## 4. Data model (single table `tally`)
@@ -192,6 +212,8 @@ system rather than a category here. A test guards the category list against this
 | User rule | `RULES` | `RULE#0100#<pattern>` | — | — |
 | Recurring charge | `RECUR` | `MERCH#<merchant>` | — | — |
 | Sync state | `SYNC` | `STATE` | — | — |
+| Budget | `BUDGETS` | `BUDGET#<category or __overall__>` | — | — |
+| Alert sent marker | `ALERT` | `<kind>#YYYY-MM` | — | — |
 
 | Access pattern | How |
 |---|---|
@@ -253,7 +275,7 @@ account-level.
 ## 8. Roadmap
 
 1. **v1 (this scaffold):** ingest, categorize, recurring detection, alerts, local dashboard.
-2. **v1.1:** Claude API fallback categorizer; budget by category; savings / emergency-fund and
+2. **v1.1:** Claude API fallback categorizer; ~~budget by category~~ (done, ADR-12); savings / emergency-fund and
    debt-payoff tracking; year-end personal spending summary.
 3. **v2:** remote dashboard (CloudFront + Cognito + HTTP API), push notifications.
 4. **v2.1:** gold layer — scheduled DynamoDB-to-S3 export, Glue catalog, Athena queries.

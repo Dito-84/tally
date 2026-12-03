@@ -57,8 +57,11 @@ make dashboard                    # http://localhost:8501
 ## Day to day
 
 - **Alerts** arrive by email for sync failures, bank-connection problems, charges at or above
-  `LargeTxnThreshold`, going over `MonthlyBudget`, balances under `LowBalanceThreshold`, and
+  `LargeTxnThreshold`, budgets reaching 80% or going over (once each per month), balances under `LowBalanceThreshold`, and
   newly detected recurring charges. Quiet days send nothing.
+- **Budgets:** in the dashboard sidebar open **Budgets**, pick *Overall* or a category, enter a
+  monthly limit and **Save** (or **Remove**). Progress bars show spent vs limit and whether you're
+  above the straight-line pace for the month. Budgets cover all accounts together.
 - **See one account:** click it under *Accounts* in the sidebar; the totals, chart and
   transactions then cover only that account. Click it again (or *All accounts*) to clear. The
   transactions table also has an *account* column.
@@ -81,7 +84,7 @@ For a least-privilege IAM user or role on your Mac (replace the account ID):
   "Version": "2012-10-17",
   "Statement": [{
     "Effect": "Allow",
-    "Action": ["dynamodb:Query", "dynamodb:GetItem", "dynamodb:UpdateItem", "dynamodb:PutItem"],
+    "Action": ["dynamodb:Query", "dynamodb:GetItem", "dynamodb:UpdateItem", "dynamodb:PutItem", "dynamodb:DeleteItem"],
     "Resource": [
       "arn:aws:dynamodb:us-east-1:123456789012:table/tally",
       "arn:aws:dynamodb:us-east-1:123456789012:table/tally/index/*"
@@ -101,6 +104,6 @@ For a least-privilege IAM user or role on your Mac (replace the account ID):
 | Need to rebuild history | Raw responses are in the S3 bucket under `raw/simplefin/dt=…/` |
 
 ## Roadmap
-Claude API fallback for uncategorized merchants · budget by category · savings / emergency-fund
+Claude API fallback for uncategorized merchants · savings / emergency-fund
 and debt-payoff tracking · year-end spending summary · remote dashboard (CloudFront + Cognito +
 HTTP API) · Athena "gold" layer. See `docs/architecture.md` §8.
