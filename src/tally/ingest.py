@@ -55,13 +55,25 @@ class RunSummary:
         return self.__dict__.copy()
 
 
+# SimpleFIN Bridge rejects requests whose start-date..end-date span exceeds 45 days
+# ("gen.api: Requested date range exceeds recommended range of 45 days"), observed on the
+# first live sync 2026-12-03. The protocol doesn't document it, so it is enforced here
+# regardless of settings.
+PROVIDER_MAX_RANGE_DAYS = 45
+
+
 def compute_window(now_ts: int, last_success_ts: int | None, s: Settings) -> tuple[int, int]:
-    """Fetch window: backfill on first run, else re-fetch an overlap, capped at max_window_days."""
+    """Fetch window: backfill on first run, else re-fetch an overlap, capped at max_window_days.
+
+    The whole request span (including the +1 day of clock-skew margin on end) never exceeds
+    PROVIDER_MAX_RANGE_DAYS, so at most 44 days of history can be fetched in one run.
+    """
+    end = now_ts + DAY  # end-date is exclusive; +1 day covers clock skew
     if last_success_ts is None:
         start = now_ts - s.initial_backfill_days * DAY
     else:
         start = max(last_success_ts - s.overlap_days * DAY, now_ts - s.max_window_days * DAY)
-    return start, now_ts + DAY  # end-date is exclusive; +1 day covers clock skew
+    return max(start, end - PROVIDER_MAX_RANGE_DAYS * DAY), end
 
 
 def _months_back(today: date, n: int) -> list[str]:

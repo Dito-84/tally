@@ -31,9 +31,10 @@ Parameters:
     Description: Alert when an account's available balance drops below this; 0 disables.
   InitialBackfillDays:
     Type: Number
-    Default: 60
+    Default: 44
     MinValue: 1
-    MaxValue: 90
+    MaxValue: 44
+    Description: Days of history on the first sync. SimpleFIN Bridge rejects request ranges over 45 days (44 + 1 day of margin).
 
 Globals:
   Function:
