@@ -177,6 +177,12 @@ is withdrawn: Tally can't see what cash buys, and treating it as a transfer woul
 look lower than it is. Built-in rules cover common ATM wording; bank-specific wording (e.g. a
 bare "WITHDRAWAL") is left to a user rule, because it's too broad to guess. ATM fees stay Fees.
 
+**Debt payments (2026-12-03).** Payments sent from the bank to a card or store card (Amex, Macy's)
+are **Debt payments**: shown as "Debt paid" in the dashboard but not spending, so they never
+count in Spent, budgets or the weekly cap. A budget is a limit, and paying extra on debt is the
+goal, not an overrun; the minimums are planned through Bills. The card's own record of the same
+payment stays a Transfer, so nothing is counted twice when a card is connected.
+
 ### ADR-11 · Observability
 - **Embedded Metric Format (EMF)** log lines publish `SyncSucceeded`, `TransactionsSeen`,
   `NewTransactions` and `ProviderErrors` with no extra API calls.

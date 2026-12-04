@@ -97,3 +97,12 @@ def test_bank_specific_withdrawal_text_needs_a_user_rule():
     desc = "XX0000 WITHDRAWAL 100 MAIN ST ANYTOWN ST PD0000 00000000"
     assert categorize(desc, Decimal("-80")) == ("Uncategorized", "default")  # no built-in guess
     assert categorize(desc, Decimal("-80"), [Rule("XX0000 WITHDRAWAL", "Cash", 50)]) == ("Cash", "rule")
+
+
+def test_store_and_amex_payments_are_debt_payments_not_spending():
+    from tally.budgets import category_spend
+    from tally.categorize import NON_SPENDING
+    for desc in ("STORECARD AUTO PYMT 000000000000", "CREDIT CARD PAYMENT ACH 0000"):
+        assert categorize(desc, Decimal("-240")) == ("Debt payments", "rule")
+    assert "Debt payments" in CATEGORIES and "Debt payments" in NON_SPENDING
+    assert category_spend([{"amount": Decimal("-240"), "category": "Debt payments"}]) == {}

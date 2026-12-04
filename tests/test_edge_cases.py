@@ -62,9 +62,15 @@ def test_access_url_never_appears_in_client_errors():
 
 # ---------------------------------------------------------------- data correctness
 
-def test_card_payment_is_a_transfer_not_spending_twice():
-    for desc in ("CHASE CREDIT CRD AUTOPAY 1234", "PAYMENT THANK YOU", "CAPITAL ONE MOBILE PMT"):
-        assert categorize(desc, Decimal("-500"))[0] == "Transfers"
+def test_card_payment_is_never_counted_as_spending():
+    from tally.categorize import NON_SPENDING
+    # Bank side of a card payment -> Debt payments; card side -> Transfers. Neither is spending.
+    expected = {"CHASE CREDIT CRD AUTOPAY 1234": "Debt payments", "CAPITAL ONE MOBILE PMT": "Debt payments",
+                "PAYMENT THANK YOU": "Transfers"}
+    for desc, cat in expected.items():
+        got = categorize(desc, Decimal("-500"))[0]
+        assert got == cat and got in NON_SPENDING
+    assert month_spend([{"amount": Decimal("-500"), "category": "Debt payments"}]) == 0
 
 
 def test_refund_reduces_spending_but_never_below_zero():

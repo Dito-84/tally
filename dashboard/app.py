@@ -222,8 +222,12 @@ if selected_acct:
 
 # ---- KPIs
 spent = month_spend(items)
-c1, c2, c3 = st.columns(3)
+debt_paid = sum((-Decimal(str(i["amount"])) for i in items
+                 if i.get("category") == "Debt payments" and Decimal(str(i["amount"])) < 0), Decimal(0))
+c1, c2, c4, c3 = st.columns(4)
 c1.metric("Spent", f"${spent:,.2f}")
+c4.metric("Debt paid", f"${debt_paid:,.2f}", help="Card and store-card payments this month. Not counted as "
+          "spending or in budgets: paying more is the goal.")
 if OVERALL in budgets and not selected_acct:  # the budget covers all accounts together
     c2.metric("Budget left", f"${budgets[OVERALL] - spent:,.2f}")
 c3.metric("Transactions", len(items))
