@@ -161,3 +161,15 @@ def test_logo_files_exist_and_are_valid():
     assert svg.lstrip().startswith("<svg") and svg.rstrip().endswith("</svg>")
     with Image.open(root / "dashboard/logo.png") as im:  # the browser-tab icon
         assert im.size == (64, 64)
+
+
+def test_sidebar_shows_the_logo(seeded, monkeypatch):
+    import streamlit
+
+    calls = []
+    monkeypatch.setattr(streamlit, "logo", lambda image, **kw: calls.append((image, kw)))
+    at = AppTest.from_file(APP, default_timeout=30)
+    at.run()
+    assert not at.exception, at.exception
+    [(image, kw)] = calls
+    assert image.endswith("dashboard/logo.png") and kw.get("size") == "large"

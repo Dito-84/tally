@@ -74,7 +74,7 @@ All thirteen ADRs, the data model, the Well-Architected review, costs and risks:
 
 ## Quality
 
-- **148 tests**: unit, edge-case (pending→posted, refunds, unicode merchants, redirect refusal,
+- **149 tests**: unit, edge-case (pending→posted, refunds, unicode merchants, redirect refusal,
   midnight boundaries), end-to-end ingest against moto DynamoDB, and dashboard tests with
   Streamlit's AppTest.
 - **CI:** ruff, cfn-lint, tests and gitleaks on every push; Dependabot weekly.
@@ -98,7 +98,7 @@ src/handlers/     Lambda entry point (thin AWS wiring)
 template.yaml     all infrastructure (AWS SAM)
 scripts/          claim_simplefin.py (token claim into SSM), bills.py (bill import, weekly plan)
 dashboard/        local Streamlit dashboard (no public endpoint)
-tests/            148 tests: unit, edge-case, end-to-end ingest (moto) and dashboard (AppTest)
+tests/            149 tests: unit, edge-case, end-to-end ingest (moto) and dashboard (AppTest)
 docs/             architecture & ADRs, pre-launch review, secrets audit, incident write-up
 ```
 

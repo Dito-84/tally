@@ -38,7 +38,9 @@ def table():
 
 
 repo = Repository(table())
-st.set_page_config(page_title="Tally", page_icon=str(Path(__file__).with_name("logo.png")), layout="wide")
+LOGO = str(Path(__file__).with_name("logo.png"))
+st.set_page_config(page_title="Tally", page_icon=LOGO, layout="wide")
+st.logo(LOGO, size="large")
 st.title("Tally")
 
 today = date.today()
