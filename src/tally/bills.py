@@ -209,6 +209,7 @@ class WeekPlan:
     last_deposit: date | None = None
     savings_balance: Decimal | None = None
     savings_name: str = ""
+    debt_lines: list[str] = field(default_factory=list)
 
     @property
     def safe_to_move(self) -> Decimal:
@@ -370,6 +371,8 @@ def format_plan(p: WeekPlan) -> tuple[str, str]:
     if p.settings.buffer:
         lines.append(f"Buffer kept:           -{_money(p.settings.buffer)}")
     lines += ["", f"Lowest projected balance (14 days): {_money(p.lowest)} on {p.lowest_day:%a %b %d}"]
+    if p.debt_lines:
+        lines += ["", "Debt payoff (highest rate first; extra money goes to the top one):"] + p.debt_lines
     if p.next_week.bills:
         lines += ["", f"Next week ({p.next_week.start:%b %d}-{p.next_week.end:%b %d}):"]
         lines += [f"    {when:%a %b %d}  {d.bill.name:<24}{_money(d.amount):>10}" for when, d in p.next_week.bills]
