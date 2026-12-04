@@ -20,6 +20,10 @@ Usage:
         --payday: mon..sun, or varies (deposits come about weekly on no fixed day)
     python scripts/bills.py week
     python scripts/bills.py list
+    python scripts/bills.py debt --name "Macy's" --apr 12.50 --payment 240 --balance 1500.00 --as-of 2026-12-03 \
+        --match "MACYS AUTO PYMT"
+    python scripts/bills.py debt --name Amex --apr 24.99 --payment 55.00 --account "American Express"
+    python scripts/bills.py debts [--extra 100]
 """
 
 from __future__ import annotations
@@ -45,7 +49,9 @@ from tally.bills import (  # noqa: E402
     payday_label,
     schedule,
 )
-from tally.planning import current_plan, history  # noqa: E402
+from tally.debts import Debt, avalanche, what_if_extra  # noqa: E402
+from tally.planning import current_plan, debt_statuses, history  # noqa: E402
+from tally.report import account_label  # noqa: E402
 from tally.repository import Repository  # noqa: E402
 
 
@@ -85,6 +91,16 @@ def main() -> int:
     st.add_argument("--goal", type=Decimal, help="savings goal, e.g. 1000 for the starter emergency fund")
     sub.add_parser("week", help="print this week's plan")
     sub.add_parser("list", help="print your bills with last paid and next due")
+    dt = sub.add_parser("debt", help="add or update a debt to track to payoff")
+    dt.add_argument("--name", required=True)
+    dt.add_argument("--apr", type=Decimal, required=True, help="interest rate in percent, e.g. 24.99")
+    dt.add_argument("--payment", type=Decimal, required=True, help="what you pay each month")
+    dt.add_argument("--balance", type=Decimal, help="statement balance (for a card that isn't connected)")
+    dt.add_argument("--as-of", type=date.fromisoformat, help="statement date, YYYY-MM-DD (default today)")
+    dt.add_argument("--match", default="", help="text of your payments, to count them after the statement")
+    dt.add_argument("--account", help="name of a connected account whose balance is this debt")
+    ds = sub.add_parser("debts", help="balances, payoff dates, and what extra payments save")
+    ds.add_argument("--extra", type=Decimal, default=Decimal(100), help="extra per month to test (default 100)")
     args = parser.parse_args()
 
     repo = Repository(boto3.Session(profile_name=args.profile, region_name=args.region)
@@ -123,6 +139,33 @@ def main() -> int:
                 print(f"      last paid {d.last_paid:%b %d} ${d.last_amount:,.2f}  \"{d.last_description[:40]}\"")
             elif not d.bill.is_once:
                 print("      no payment seen: set the text from your statement (match column)")
+    elif args.cmd == "debt":
+        account_id = None
+        if args.account:
+            hits = [a for a in repo.list_accounts() if args.account.lower() in account_label(a).lower()]
+            if len(hits) != 1:
+                names = ", ".join(account_label(a) for a in repo.list_accounts())
+                print(f"Pick one account by name; '{args.account}' matched {len(hits)}. Accounts: {names}",
+                      file=sys.stderr)
+                return 1
+            account_id = hits[0]["account_id"]
+        repo.put_debt(Debt(args.name, args.apr, args.payment, args.balance,
+                           (args.as_of or today) if args.balance is not None else None, account_id, args.match))
+        print(f"Saved {args.name}. Run `make debts` to see the payoff plan.")
+    elif args.cmd == "debts":
+        statuses = avalanche(debt_statuses(repo, today))
+        if not statuses:
+            print("No debts yet: add one with `make debt ARGS=...`.")
+            return 1
+        for s in statuses:
+            print(f"  {s.debt.name:<14} ${s.balance:>10,.2f} at {s.debt.apr}%  (${s.monthly_interest:,.2f} interest "
+                  f"this month; {s.source})")
+            print(f"      paying ${s.debt.payment:,.2f}/mo: paid off {s.payoff_text}")
+        top = statuses[0]
+        months, saved = what_if_extra(top, args.extra, today)
+        if months is not None:
+            print(f"\n  Extra ${args.extra:,.2f}/mo on {top.debt.name} (highest rate): "
+                  f"{months} months sooner, ${saved:,.2f} less interest.")
     else:
         plan = current_plan(repo, today)
         if plan is None:

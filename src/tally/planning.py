@@ -7,6 +7,7 @@ from decimal import Decimal
 from typing import Any
 
 from .bills import WeekPlan, match_payments, plan_week, schedule
+from .debts import DebtStatus, debt_lines, status
 from .repository import Repository
 
 LOOKBACK_DAYS = 100  # covers a bill paid every 2 or 3 months
@@ -46,6 +47,16 @@ def savings_account(accounts: list[dict[str, Any]], account_id: str | None) -> d
     return None
 
 
+def debt_statuses(repo: Repository, today: date, items: list[dict[str, Any]] | None = None,
+                  accounts: list[dict[str, Any]] | None = None) -> list[DebtStatus]:
+    debts = repo.list_debts()
+    if not debts:
+        return []
+    accounts = accounts if accounts is not None else repo.list_accounts()
+    items = items if items is not None else history(repo, today)
+    return [status(d, accounts, items, today) for d in debts]
+
+
 def history(repo: Repository, today: date, days: int = LOOKBACK_DAYS) -> list[dict[str, Any]]:
     months = sorted({(today - timedelta(days=d)).strftime("%Y-%m") for d in range(0, days + 1, 10)})
     items: list[dict[str, Any]] = []
@@ -67,6 +78,7 @@ def current_plan(repo: Repository, today: date, items: list[dict[str, Any]] | No
     dues = schedule(bills, match_payments(bills, items), today)
     paid_in = last_deposit(items, acct["account_id"] if acct else None, settings.weekly_income, today)
     plan = plan_week(today, cash, dues, settings, paid_in)
+    plan.debt_lines = debt_lines(debt_statuses(repo, today, items, accounts))
     saving = savings_account(accounts, settings.savings_account_id)
     if saving and (not acct or saving["account_id"] != acct["account_id"]):
         plan.savings_balance = Decimal(str(saving.get("available_balance", saving["balance"])))

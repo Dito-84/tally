@@ -22,7 +22,8 @@ from tally.alerts import month_spend  # noqa: E402
 from tally.bills import VARIES, WEEKDAYS, Bill, PlanSettings, match_payments, payday_label, schedule  # noqa: E402
 from tally.budgets import OVERALL, budget_statuses  # noqa: E402
 from tally.categorize import CATEGORIES, NON_SPENDING, Rule  # noqa: E402
-from tally.planning import current_plan, history  # noqa: E402
+from tally.debts import Debt, avalanche, what_if_extra  # noqa: E402
+from tally.planning import current_plan, debt_statuses, history  # noqa: E402
 from tally.report import account_label, merchant_breakdown  # noqa: E402
 from tally.repository import Repository  # noqa: E402
 
@@ -160,6 +161,49 @@ with st.sidebar.expander("Weekly plan settings"):
                                             Decimal(str(cap)), Decimal(str(buf)), acct, Decimal(str(goal)), sav))
         st.rerun()
 
+# ---- Debts editor
+debts = repo.list_debts()
+with st.sidebar.expander("Debts"):
+    st.caption("Track each debt to payoff. Use a connected card's balance, or a statement balance.")
+    dkeys = {d.key: d for d in debts}
+    dpick = st.selectbox("Debt", ["New debt"] + list(dkeys), key="debt_pick",
+                         format_func=lambda k: k if k == "New debt" else dkeys[k].name)
+    dc = dkeys.get(dpick)
+    dk = dpick.replace(" ", "_")
+    dname = st.text_input("Name", value=dc.name if dc else "", key=f"debt_name_{dk}")
+    dapr = st.number_input("Interest rate (APR %)", min_value=0.0, step=0.01, format="%.2f",
+                           value=float(dc.apr) if dc else 0.0, key=f"debt_apr_{dk}")
+    dpay = st.number_input("Monthly payment ($)", min_value=0.0, step=5.0, format="%.2f",
+                           value=float(dc.payment) if dc else 0.0, key=f"debt_pay_{dk}")
+    acct_choices = [None] + list(labels)
+    dacct = st.selectbox("Balance from", acct_choices, key=f"debt_acct_{dk}",
+                         index=acct_choices.index(dc.account_id) if dc and dc.account_id in acct_choices else 0,
+                         format_func=lambda a: "A statement balance I enter" if a is None else labels[a])
+    dbal, ddate, dmatch = None, None, ""
+    if dacct is None:
+        dbal = st.number_input("Statement balance ($)", min_value=0.0, step=10.0, format="%.2f",
+                               value=float(dc.balance) if dc and dc.balance is not None else 0.0, key=f"debt_bal_{dk}")
+        ddate = st.date_input("Statement date", value=(dc.balance_date if dc and dc.balance_date else today),
+                              key=f"debt_date_{dk}")
+        dmatch = st.text_input("Your payments' bank text (to count them)", value=dc.match if dc else "",
+                               key=f"debt_match_{dk}", help="e.g. MACYS AUTO PYMT")
+    d1, d2 = st.columns(2)
+    if d1.button("Save", key="debt_save", use_container_width=True):
+        if not dname.strip() or dpay <= 0 or (dacct is None and dbal <= 0):
+            st.warning("Enter a name, a monthly payment, and a balance (or pick a connected account).")
+        else:
+            new = Debt(dname.strip(), Decimal(str(dapr)).quantize(Decimal("0.01")),
+                       Decimal(str(dpay)).quantize(Decimal("0.01")),
+                       Decimal(str(dbal)).quantize(Decimal("0.01")) if dacct is None else None,
+                       ddate if dacct is None else None, dacct, dmatch.strip())
+            if dc and dc.key != new.key:
+                repo.delete_debt(dc.key)
+            repo.put_debt(new)
+            st.rerun()
+    if dc and d2.button("Remove", key="debt_remove", use_container_width=True):
+        repo.delete_debt(dc.key)
+        st.rerun()
+
 # ---- This week
 def money(v: Decimal) -> str:
     return f"-${abs(v):,.2f}" if v < 0 else f"${v:,.2f}"
@@ -214,6 +258,24 @@ if bills:
         "check": ", ".join(x for x, on in (("overdue?", d.overdue), ("amount differs", d.amount_off)) if on),
         } for d in sched]), hide_index=True, use_container_width=True,
             column_config={"amount": st.column_config.NumberColumn("amount", format="$%.2f")})
+
+# ---- Debt payoff
+if debts:
+    dstat = avalanche(debt_statuses(repo, today, plan_items))
+    with st.expander(f"Debt payoff ({len(dstat)} open)", expanded=False):
+        st.dataframe(pd.DataFrame([{
+            "debt": s.debt.name, "owed": float(s.balance), "APR %": float(s.debt.apr),
+            "interest/mo": float(s.monthly_interest), "payment/mo": float(s.debt.payment),
+            "paid off": s.payoff_text, "balance": s.source,
+        } for s in dstat]), hide_index=True, use_container_width=True, column_config={
+            c: st.column_config.NumberColumn(c, format="$%.2f") for c in ("owed", "interest/mo", "payment/mo")})
+        if dstat:
+            top = dstat[0]
+            extra = st.number_input(f"What if I paid extra on {top.debt.name} (highest rate) each month ($)",
+                                    min_value=0.0, step=25.0, value=100.0, key="debt_extra")
+            months, saved = what_if_extra(top, Decimal(str(extra)), today)
+            if months is not None and extra > 0:
+                st.caption(f"Paid off {months} months sooner, ${saved:,.2f} less interest.")
 
 all_items = items  # budgets always cover every account
 if selected_acct:

@@ -12,6 +12,7 @@ from boto3.dynamodb.conditions import Attr, Key
 
 from .bills import VARIES, Bill, PlanSettings
 from .categorize import Rule
+from .debts import Debt
 from .models import Account, Transaction
 from .recurring import RecurringCharge
 
@@ -241,6 +242,36 @@ class Repository:
         if s.savings_account_id:
             item["savings_account_id"] = s.savings_account_id
         self._t.put_item(Item=item)
+
+    # --- debts -----------------------------------------------------------------
+    def list_debts(self) -> list[Debt]:
+        out = []
+        for i in self._query_all(KeyConditionExpression=Key("PK").eq("DEBTS")):
+            out.append(Debt(
+                name=i["name"], apr=to_decimal(i["apr"]), payment=to_decimal(i["payment"]),
+                balance=to_decimal(i["balance"]) if i.get("balance") is not None else None,
+                balance_date=date.fromisoformat(i["balance_date"]) if i.get("balance_date") else None,
+                account_id=i.get("account_id"), match=i.get("match", ""),
+            ))
+        return sorted(out, key=lambda d: d.name.lower())
+
+    def put_debt(self, d: Debt) -> None:
+        if d.apr < 0 or d.payment <= 0:
+            raise ValueError("APR can't be negative and the monthly payment must be above $0")
+        if d.balance is None and not d.account_id:
+            raise ValueError("a debt needs a statement balance or a connected account")
+        item = {"PK": "DEBTS", "SK": f"DEBT#{d.key}", "name": d.name, "apr": d.apr, "payment": d.payment,
+                "match": d.match}
+        if d.balance is not None:
+            item["balance"] = d.balance
+        if d.balance_date:
+            item["balance_date"] = d.balance_date.isoformat()
+        if d.account_id:
+            item["account_id"] = d.account_id
+        self._t.put_item(Item=item)
+
+    def delete_debt(self, key: str) -> None:
+        self._t.delete_item(Key={"PK": "DEBTS", "SK": f"DEBT#{key}"})
 
     # --- rules ---------------------------------------------------------------
     def list_user_rules(self) -> list[Rule]:
