@@ -333,7 +333,32 @@ account-level.
 ## 8. Roadmap
 
 1. **v1 (this scaffold):** ingest, categorize, recurring detection, alerts, local dashboard.
-2. **v1.1:** Claude API fallback categorizer; ~~budget by category~~ (done, ADR-12); savings / emergency-fund and
-   ~~debt-payoff tracking~~ (done, ADR-13); year-end personal spending summary.
-3. **v2:** remote dashboard (CloudFront + Cognito + HTTP API), push notifications.
-4. **v2.1:** gold layer — scheduled DynamoDB-to-S3 export, Glue catalog, Athena queries.
+2. **v1.1 (done):** ~~budget by category~~ (ADR-12); ~~bills, weekly plan, savings sweep / emergency-fund goal,
+   debt-payoff tracking~~ (ADR-13).
+3. **v1.2 — January 2027:**
+   - **Spending-account setting:** let the weekly plan read "cash now" from a chosen account (e.g. a Fidelity
+     cash management account) while bills still come out of checking. Needed before spending money moves to Fidelity.
+   - **Month-in-review email** on the 1st: spending by category vs. last month, budgets hit, debt paid, emergency-fund
+     progress. Reuses the once-per-period marker pattern from the Sunday plan email.
+4. **v1.3 — February 2027:**
+   - **Claude API fallback categorizer** for merchants no rule matches (send only merchant text and amount; cache the
+     answer as a rule so each merchant is asked once; manual edits still win).
+   - **"Ask Tally":** read-only questions over your own data ("dining since the trip?"); send only the rows a question needs.
+5. **v2:** remote dashboard (CloudFront + Cognito + HTTP API), push notifications.
+6. **v2.1:**
+   - **Net worth history:** daily balance snapshot per account (assets minus card and loan balances), charted over time.
+   - **60-day cash-flow calendar:** extend the 14-day projection; show every bill, paycheck and the low point.
+   - **Gold layer:** scheduled DynamoDB-to-S3 export, Glue catalog, Athena queries (net worth history is its first table).
+7. **Later / small:** price-increase alerts (turn the bills "AMOUNT DIFFERS" check into an email); rollover budgets;
+   category groups (Essentials / Lifestyle / Debt / Savings); expected-refund tracking with a 14-day alert;
+   manual accounts beyond Macy's (cash, anything SimpleFIN can't connect); year-end personal spending summary.
+
+**Deliberately not building** (compared with Rocket Money / Monarch):
+
+| Feature | Why not |
+|---|---|
+| Bill negotiation, cancelling subscriptions for you | Needs people and company partnerships, not code |
+| Automatic transfers to savings | Would need permission to move money; Tally stays read-only (ADR-13 "safe to move" is advice, you do the transfer) |
+| Credit score | Needs credit-bureau data and agreements |
+| Shared / couples accounts | Multi-user auth and data separation for a single-user tool |
+| Detailed investment tracking | Investment account deliberately not connected; Fidelity already does this |
