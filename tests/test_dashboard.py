@@ -152,3 +152,12 @@ def test_card_shows_balance_owed_not_available_credit(seeded):
     at.run()
     assert not at.exception, at.exception
     assert "-$2,047.78" in at.button(key="acct_ACT-3").label
+
+
+def test_logo_files_exist_and_are_valid():
+    from PIL import Image
+    root = Path(APP).parents[1]
+    svg = (root / "docs/img/logo.svg").read_text()
+    assert svg.lstrip().startswith("<svg") and svg.rstrip().endswith("</svg>")
+    with Image.open(root / "dashboard/logo.png") as im:  # the browser-tab icon
+        assert im.size == (64, 64)
