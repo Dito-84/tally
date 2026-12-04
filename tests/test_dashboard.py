@@ -122,3 +122,21 @@ def test_bills_and_plan_settings_drive_the_this_week_panel(seeded):
     assert next(m.value for m in at.metric if m.label == "Spend up to") == "$350.00"
     assert any("Netflix" in c.value for c in at.caption)
     assert any("payday varies, planned for" in c.value for c in at.caption)
+
+
+
+def test_reapply_rules_still_works_with_a_debt_and_its_what_if_on_screen(seeded):
+    # Regression: the debt what-if once reused the name `months`, breaking "Re-apply rules".
+    from decimal import Decimal
+
+    from tally.debts import Debt
+    from tally.repository import Repository
+    repo = Repository(boto3.resource("dynamodb", region_name="us-east-1").Table("tally"))
+    repo.put_debt(Debt("Macys", Decimal("9.90"), Decimal(240), Decimal("2028.06"), None, match="MACYS AUTO PYMT"))
+    at = AppTest.from_file(APP, default_timeout=30)
+    at.run()
+    assert not at.exception, at.exception
+    assert any(e.label.startswith("Debt payoff (1 open)") for e in at.expander)
+    reapply = next(b for b in at.button if b.label == "Re-apply rules")
+    reapply.click().run()
+    assert not at.exception, at.exception
