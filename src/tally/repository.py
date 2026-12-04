@@ -227,16 +227,19 @@ class Repository:
         return PlanSettings(
             weekly_income=to_decimal(i.get("weekly_income", 0)), payday=int(i.get("payday", 4)),
             weekly_cap=to_decimal(i.get("weekly_cap", 0)), buffer=to_decimal(i.get("buffer", 0)),
-            account_id=i.get("account_id"),
+            account_id=i.get("account_id"), savings_goal=to_decimal(i.get("savings_goal", 0)),
+            savings_account_id=i.get("savings_account_id"),
         )
 
     def put_plan_settings(self, s: PlanSettings) -> None:
         if not (0 <= s.payday <= 6 or s.payday == VARIES):
             raise ValueError("payday must be 0 (Monday) to 6 (Sunday), or VARIES")
         item = {"PK": "PLAN", "SK": "SETTINGS", "weekly_income": s.weekly_income, "payday": s.payday,
-                "weekly_cap": s.weekly_cap, "buffer": s.buffer}
+                "weekly_cap": s.weekly_cap, "buffer": s.buffer, "savings_goal": s.savings_goal}
         if s.account_id:
             item["account_id"] = s.account_id
+        if s.savings_account_id:
+            item["savings_account_id"] = s.savings_account_id
         self._t.put_item(Item=item)
 
     # --- rules ---------------------------------------------------------------

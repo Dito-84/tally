@@ -176,6 +176,8 @@ class PlanSettings:
     weekly_cap: Decimal = Decimal(0)
     buffer: Decimal = Decimal(0)    # never plan to go below this
     account_id: str | None = None   # the account bills are paid from
+    savings_goal: Decimal = Decimal(0)        # e.g. the starter emergency fund
+    savings_account_id: str | None = None     # where surplus goes (default: an "Emergency" account)
 
 
 @dataclass
@@ -205,6 +207,27 @@ class WeekPlan:
     lowest_day: date
     deposits: list[date] = field(default_factory=list)
     last_deposit: date | None = None
+    savings_balance: Decimal | None = None
+    savings_name: str = ""
+
+    @property
+    def safe_to_move(self) -> Decimal:
+        """Money already in the bills account that no bill, buffer, next week, or this week's
+        spending cap needs: safe to send to savings now. Deposits not yet received never count."""
+        if self.settings.weekly_cap <= 0:
+            return Decimal(0)
+        return max(self.safe_to_spend - self.settings.weekly_cap - self.this_week.income, Decimal(0)).quantize(CENT)
+
+    @property
+    def savings_line(self) -> str | None:
+        g, bal = self.settings.savings_goal, self.savings_balance
+        if g <= 0 or bal is None:
+            return None
+        if bal >= g:
+            return (f"{self.savings_name or 'Savings'}: {_money(bal)}, starter goal of {_money(g)} reached. "
+                    "Next: send the weekly surplus to Amex as extra payments.")
+        pct = (bal / g * 100).quantize(Decimal(1), ROUND_HALF_UP)
+        return f"{self.savings_name or 'Savings'}: {_money(bal)} of {_money(g)} ({pct}%), {_money(g - bal)} to go"
 
     @property
     def spend_limit(self) -> Decimal:
@@ -317,12 +340,20 @@ def format_plan(p: WeekPlan) -> tuple[str, str]:
     """(subject, body) for the Sunday email and `make week`. Names and amounts only."""
     w = p.this_week
     subject = f"Tally: week plan {w.start:%b %d}-{w.end:%b %d}, spend up to {_money(p.spend_limit)}"
+    if p.safe_to_move > 0:
+        subject += f", move {_money(p.safe_to_move)} to savings"
     lines = [f"Week of {w.start:%a %b %d} - {w.end:%a %b %d}", ""]
     if p.warnings:
         lines += ["Heads up:"] + [f"  - {x}" for x in p.warnings] + [""]
     lines += [
         f"Spend up to:            {_money(p.spend_limit)}  "
         f"(cap {_money(p.settings.weekly_cap)}, safe {_money(p.safe_to_spend)})",
+        f"Move to savings:        {_money(p.safe_to_move)}  "
+        f"(on hand beyond bills, buffer, next week and this week's spending)",
+    ]
+    if p.savings_line:
+        lines.append(p.savings_line)
+    lines += [
         "",
         f"Cash now:               {_money(p.cash)}",
         f"Deposits expected:     +{_money(w.income)}  ({_deposit_note(p)})",

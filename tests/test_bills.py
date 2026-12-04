@@ -318,3 +318,52 @@ def test_amount_off_flags_a_suspicious_match():
     ok = schedule(bills, match_payments(bills, [_c("2026-11-30", "-13.50", "APPLE.COM/BILL")]), date(2026, 12, 3))
     assert not ok[0].amount_off                                     # within 20%: price change or tax
     assert not schedule([Bill("Prime", D("14.99"))], {}, date(2026, 12, 3))[0].amount_off
+
+
+# ---------------------------------------------------------------- moving surplus to savings
+
+def test_safe_to_move_uses_only_money_already_on_hand():
+    assert _plan().safe_to_move == 0                     # $400 cash is all spoken for
+    rich = _plan(cash="2000")
+    # safe 2,290.77 - this week's $350 cap - the $800 deposit not yet received.
+    assert rich.safe_to_spend == D("2290.77") and rich.safe_to_move == D("1290.77")
+    assert _plan(cash="2000", settings=PlanSettings(weekly_income=D(800), payday=FRI)).safe_to_move == 0  # no cap
+
+
+def test_buffer_is_kept_out_of_safe_to_move():
+    s = PlanSettings(weekly_income=D(800), payday=FRI, weekly_cap=D(350), buffer=D(150))
+    assert _plan(cash="2000", settings=s).safe_to_move == D("1140.77")
+
+
+def test_savings_progress_line_and_subject():
+    p = _plan(cash="2000", settings=PlanSettings(weekly_income=D(800), payday=FRI, weekly_cap=D(350),
+                                                 savings_goal=D(1000)))
+    p.savings_balance, p.savings_name = D("250.00"), "Emergency Fund"
+    assert p.savings_line == "Emergency Fund: $250.00 of $1,657.00 (25%), $1,242.75 to go"
+    subject, body = format_plan(p)
+    assert subject.endswith("move $1,290.77 to savings") and "Move to savings:        $1,290.77" in body
+    p.savings_balance = D(1700)
+    assert "goal of $1,657.00 reached" in p.savings_line and "Amex" in p.savings_line
+
+
+def test_savings_account_found_by_name():
+    from tally.planning import savings_account
+    accts = [{"account_id": "C", "name": "Everyday Checking"}, {"account_id": "S", "name": "Spending"},
+             {"account_id": "E", "name": "Emergency Fund"}]
+    assert savings_account(accts, None)["account_id"] == "E"
+    assert savings_account(accts, "S")["account_id"] == "S"
+    assert savings_account(accts[:2], None) is None
+
+
+def test_moves_to_fidelity_are_transfers_not_spending():
+    from tally.categorize import categorize
+    for desc, amount in [("FID BKG SVC LLC MONEYLINE", "-200"), ("Electronic Funds Transfer Received", "200"),
+                         ("TRANSFERRED FROM VS X12-345678", "200")]:
+        assert categorize(desc, D(amount))[0] == "Transfers"
+
+
+def test_savings_settings_round_trip(repo):  # noqa: F811
+    s = PlanSettings(weekly_income=D(800), payday=FRI, weekly_cap=D(310), buffer=D(150),
+                     savings_goal=D(1000), savings_account_id="E")
+    repo.put_plan_settings(s)
+    assert repo.get_plan_settings() == s

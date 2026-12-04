@@ -228,6 +228,13 @@ system rather than a category here. A test guards the category list against this
   transfer) so a deposit already received is never counted twice. With "varies", the next one
   is planned a week after the last plus 2 days, or on the last day of this week if it's late or
   none has been seen: bills due before it must be covered by cash on hand.
+- **Savings sweep (2026-12-03):** *safe to move* = safe to spend − this week's cap − deposits
+  not yet received, so only money already in the bills account that no bill, buffer, next week
+  or this week's spending needs. The plan shows it with progress toward a savings goal (the
+  starter emergency fund, in an account named Emergency/Savings or one chosen in settings);
+  once the goal is reached it points the surplus at Amex. Tally only reports the amount: the
+  user makes the transfer (moving money stays out of scope). Bank↔Fidelity transfer wording
+  is categorized as Transfers so a sweep never counts as spending.
 - **Assumptions to know:** one expected deposit amount; bills paid from one account. Uneven
   income means updating the weekly deposit in the dashboard.
 
