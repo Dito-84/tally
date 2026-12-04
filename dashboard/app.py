@@ -148,10 +148,16 @@ with st.sidebar.expander("Weekly plan settings"):
     acct = st.selectbox("Bills are paid from", acct_ids, key="plan_account",
                         index=acct_ids.index(plan_settings.account_id) if plan_settings.account_id in acct_ids else 0,
                         format_func=lambda a: "First checking account" if a is None else labels[a])
+    goal = st.number_input("Savings goal ($)", min_value=0.0, step=50.0, format="%.2f",
+                           value=float(plan_settings.savings_goal), key="plan_goal",
+                           help="e.g. your starter emergency fund. Surplus each week is 'safe to move' there.")
+    sav = st.selectbox("Savings account", acct_ids, key="plan_savings_account",
+                       index=acct_ids.index(plan_settings.savings_account_id)
+                       if plan_settings.savings_account_id in acct_ids else 0,
+                       format_func=lambda a: "Account named Emergency or Savings" if a is None else labels[a])
     if st.button("Save settings", key="plan_save", use_container_width=True):
         repo.put_plan_settings(PlanSettings(Decimal(str(inc)), VARIES if pday == "Varies" else WEEKDAYS.index(pday),
-                                            Decimal(str(cap)),
-                                            Decimal(str(buf)), acct))
+                                            Decimal(str(cap)), Decimal(str(buf)), acct, Decimal(str(goal)), sav))
         st.rerun()
 
 # ---- This week
@@ -165,9 +171,12 @@ if plan is not None:
     st.subheader(f"This week · {plan.this_week.start:%a %b %d} to {plan.this_week.end:%a %b %d}")
     for w in plan.warnings:
         st.warning(w)
-    m1, m2, m3, m4 = st.columns(4)
+    m1, m5, m2, m3, m4 = st.columns(5)
     m1.metric("Spend up to", money(plan.spend_limit), help=f"Lower of your cap and what's safe "
               f"({money(plan.safe_to_spend)}) after bills, next week's shortfall and undated bills.")
+    m5.metric("Move to savings", money(plan.safe_to_move),
+              help="Money already in your bills account that no bill, buffer, next week or this week's "
+                   "spending needs. Deposits not yet received never count.")
     m2.metric("Cash now", f"${plan.cash:,.2f}")
     m3.metric("Bills this week", f"${plan.this_week.bills_total:,.2f}")
     m4.metric("Lowest in 14 days", money(plan.lowest),
@@ -179,6 +188,8 @@ if plan is not None:
     if rows:
         st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True,
                      column_config={"amount": st.column_config.NumberColumn("amount", format="$%.2f")})
+    if plan.savings_line and plan.settings.savings_goal > 0 and plan.savings_balance is not None:
+        st.progress(min(float(plan.savings_balance / plan.settings.savings_goal), 1.0), text=plan.savings_line)
     held = [f"${plan.reserve_next_week:,.2f} held for next week"]
     if plan.undated:
         held.append(f"${plan.undated_reserve:,.2f} for bills with no date yet "

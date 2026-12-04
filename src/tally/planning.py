@@ -35,6 +35,17 @@ def last_deposit(items: list[dict[str, Any]], account_id: str | None, weekly_inc
     return max(days, default=None)
 
 
+def savings_account(accounts: list[dict[str, Any]], account_id: str | None) -> dict[str, Any] | None:
+    """Where surplus goes: the chosen account, else one named like an emergency fund or savings."""
+    if account_id:
+        return next((a for a in accounts if a["account_id"] == account_id), None)
+    for word in ("EMERGENCY", "SAVINGS"):
+        for a in accounts:
+            if word in f"{a.get('org_name', '')} {a.get('name', '')}".upper():
+                return a
+    return None
+
+
 def history(repo: Repository, today: date, days: int = LOOKBACK_DAYS) -> list[dict[str, Any]]:
     months = sorted({(today - timedelta(days=d)).strftime("%Y-%m") for d in range(0, days + 1, 10)})
     items: list[dict[str, Any]] = []
@@ -49,9 +60,15 @@ def current_plan(repo: Repository, today: date, items: list[dict[str, Any]] | No
     bills = repo.list_bills()
     if not bills and settings.weekly_income == 0:
         return None
-    acct = plan_account(repo.list_accounts(), settings.account_id)
+    accounts = repo.list_accounts()
+    acct = plan_account(accounts, settings.account_id)
     cash = Decimal(str(acct.get("available_balance", acct["balance"]))) if acct else Decimal(0)
     items = items if items is not None else history(repo, today)
     dues = schedule(bills, match_payments(bills, items), today)
     paid_in = last_deposit(items, acct["account_id"] if acct else None, settings.weekly_income, today)
-    return plan_week(today, cash, dues, settings, paid_in)
+    plan = plan_week(today, cash, dues, settings, paid_in)
+    saving = savings_account(accounts, settings.savings_account_id)
+    if saving and (not acct or saving["account_id"] != acct["account_id"]):
+        plan.savings_balance = Decimal(str(saving.get("available_balance", saving["balance"])))
+        plan.savings_name = saving.get("name", "Savings")
+    return plan
