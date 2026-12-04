@@ -246,6 +246,13 @@ payment stays a Transfer, so nothing is counted twice when a card is connected.
   once the goal is reached it points the surplus at Amex. Tally only reports the amount: the
   user makes the transfer (moving money stays out of scope). Bank↔Fidelity transfer wording
   is categorized as Transfers so a sweep never counts as spending.
+- **Debt payoff (2026-12-03):** each debt has an APR and a planned monthly payment. Its balance
+  comes from a connected card (SimpleFIN reports owed as negative) or from a statement balance;
+  for the latter, payments matching its text after the statement date are subtracted and daily
+  interest added, as an estimate until the next statement is entered. Payoff is simulated month
+  by month (interest, then payment); a payment that doesn't cover the interest is reported as
+  never paying off. Debts are listed highest rate first (avalanche), with what an extra monthly
+  amount on the top one saves. Shown in the weekly plan email, `make debts` and the dashboard.
 - **Assumptions to know:** one expected deposit amount; bills paid from one account. Uneven
   income means updating the weekly deposit in the dashboard.
 
@@ -263,6 +270,7 @@ payment stays a Transfer, so nothing is counted twice when a card is connected.
 | Budget | `BUDGETS` | `BUDGET#<category or __overall__>` | — | — |
 | Bill | `BILLS` | `BILL#<slug>` (one-offs add `-YYYY-MM-DD`) | — | — |
 | Weekly plan settings | `PLAN` | `SETTINGS` | — | — |
+| Debt | `DEBTS` | `DEBT#<slug>` | — | — |
 | Alert sent marker | `ALERT` | `<kind>#YYYY-MM` | — | — |
 
 | Access pattern | How |
@@ -326,6 +334,6 @@ account-level.
 
 1. **v1 (this scaffold):** ingest, categorize, recurring detection, alerts, local dashboard.
 2. **v1.1:** Claude API fallback categorizer; ~~budget by category~~ (done, ADR-12); savings / emergency-fund and
-   debt-payoff tracking; year-end personal spending summary.
+   ~~debt-payoff tracking~~ (done, ADR-13); year-end personal spending summary.
 3. **v2:** remote dashboard (CloudFront + Cognito + HTTP API), push notifications.
 4. **v2.1:** gold layer — scheduled DynamoDB-to-S3 export, Glue catalog, Athena queries.
