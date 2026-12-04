@@ -273,9 +273,9 @@ if debts:
             top = dstat[0]
             extra = st.number_input(f"What if I paid extra on {top.debt.name} (highest rate) each month ($)",
                                     min_value=0.0, step=25.0, value=100.0, key="debt_extra")
-            months, saved = what_if_extra(top, Decimal(str(extra)), today)
-            if months is not None and extra > 0:
-                st.caption(f"Paid off {months} months sooner, ${saved:,.2f} less interest.")
+            sooner, saved = what_if_extra(top, Decimal(str(extra)), today)
+            if sooner is not None and extra > 0:
+                st.caption(f"Paid off {sooner} months sooner, ${saved:,.2f} less interest.")
 
 all_items = items  # budgets always cover every account
 if selected_acct:
