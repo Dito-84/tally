@@ -172,6 +172,11 @@ Tally tracks personal accounts only, so every category is personal and business 
 mixes into personal budget totals. Business tracking, if ever needed, belongs in a separate
 system rather than a category here. A test guards the category list against this regressing.
 
+**Cash (2026-12-03).** ATM withdrawals are a spending category, **Cash**, counted when the cash
+is withdrawn: Tally can't see what cash buys, and treating it as a transfer would make spending
+look lower than it is. Built-in rules cover common ATM wording; bank-specific wording (e.g. a
+bare "WITHDRAWAL") is left to a user rule, because it's too broad to guess. ATM fees stay Fees.
+
 ### ADR-11 · Observability
 - **Embedded Metric Format (EMF)** log lines publish `SyncSucceeded`, `TransactionsSeen`,
   `NewTransactions` and `ProviderErrors` with no extra API calls.
