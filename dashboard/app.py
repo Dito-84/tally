@@ -24,7 +24,7 @@ from tally.budgets import OVERALL, budget_statuses  # noqa: E402
 from tally.categorize import CATEGORIES, NON_SPENDING, Rule  # noqa: E402
 from tally.debts import Debt, avalanche, what_if_extra  # noqa: E402
 from tally.planning import current_plan, debt_statuses, history  # noqa: E402
-from tally.report import account_label, merchant_breakdown  # noqa: E402
+from tally.report import account_label, merchant_breakdown, shown_balance  # noqa: E402
 from tally.repository import Repository  # noqa: E402
 
 TABLE = os.environ.get("TALLY_TABLE", "tally")
@@ -63,8 +63,9 @@ with st.sidebar:
         st.rerun()
     for a in accounts:
         acct_id = a["account_id"]
-        bal = Decimal(str(a.get("available_balance", a["balance"])))
-        if st.button(f"{labels[acct_id]}  \n**${bal:,.2f}**", key=f"acct_{acct_id}", use_container_width=True,
+        bal = shown_balance(a)
+        shown = f"{'-' if bal < 0 else ''}${abs(bal):,.2f}"
+        if st.button(f"{labels[acct_id]}  \n**{shown}**", key=f"acct_{acct_id}", use_container_width=True,
                      type="primary" if acct_id == selected_acct else "secondary"):
             st.session_state["acct"] = None if acct_id == selected_acct else acct_id
             st.rerun()

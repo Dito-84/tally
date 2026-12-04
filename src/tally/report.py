@@ -15,6 +15,18 @@ def is_spend(item: dict[str, Any]) -> bool:
     return Decimal(str(item["amount"])) < 0 and item.get("category") not in NON_SPENDING
 
 
+def shown_balance(account: dict[str, Any]) -> Decimal:
+    """The balance to show and plan with. For a cash account that's the available balance when the
+    bank sends one (it excludes holds). For a card that carries a balance, SimpleFIN reports what you
+    owe as a negative balance, and its "available" is credit left (Amex sends 0.00), so show the
+    balance owed."""
+    balance = Decimal(str(account["balance"]))
+    available = account.get("available_balance")
+    if balance < 0 or available is None:
+        return balance
+    return Decimal(str(available))
+
+
 def account_label(account: dict[str, Any]) -> str:
     """Display name for an account: institution + account name, e.g. "Example Bank Checking (1234)"."""
     return f"{account.get('org_name') or ''} {account.get('name') or account.get('account_id', '')}".strip()

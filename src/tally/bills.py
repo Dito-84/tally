@@ -210,6 +210,8 @@ class WeekPlan:
     savings_balance: Decimal | None = None
     savings_name: str = ""
     debt_lines: list[str] = field(default_factory=list)
+    balance_as_of: date | None = None   # when the bank last reported the bills account's balance
+    txns_through: date | None = None    # newest transaction seen in that account
 
     @property
     def safe_to_move(self) -> Decimal:
@@ -237,6 +239,17 @@ class WeekPlan:
         return max(min(cap, self.safe_to_spend) if cap > 0 else self.safe_to_spend, Decimal(0))
 
     @property
+    def deposit_may_be_double_counted(self) -> bool:
+        """The bank reports balances before transactions post. When the balance is newer than the
+        newest transaction and a paycheck was due by then, a deposit already in Cash now may not be
+        visible yet, so the plan would also count it as still coming."""
+        if not (self.balance_as_of and self.txns_through and self.deposits and self.settings.weekly_income > 0):
+            return False
+        if self.balance_as_of <= self.txns_through:
+            return False
+        return self.last_deposit is None or self.last_deposit + timedelta(days=7 - EARLY_DAYS) <= self.balance_as_of
+
+    @property
     def warnings(self) -> list[str]:
         w = []
         if self.safe_to_spend < self.settings.weekly_cap:
@@ -244,6 +257,11 @@ class WeekPlan:
             w.append(f"Safe to spend ({_money(self.safe_to_spend)}) is below your {cap} cap.")
         if self.lowest < self.settings.buffer:
             w.append(f"Projected balance dips to {_money(self.lowest)} on {self.lowest_day:%a %b %d}.")
+        if self.deposit_may_be_double_counted:
+            w.append(f"Transactions are in only through {self.txns_through:%b %d}, but Cash now is from "
+                     f"{self.balance_as_of:%b %d}. If a paycheck landed in between, it's counted twice "
+                     f"(in Cash now and as still coming), so Spend up to could be too high by up to "
+                     f"{_money(self.settings.weekly_income)}. Check again after the next sync.")
         for _, d in self.this_week.bills:
             if d.overdue:
                 w.append(f"{d.bill.name}: expected by {d.when:%b %d}, no payment seen since "

@@ -239,6 +239,16 @@ payment stays a Transfer, so nothing is counted twice when a card is connected.
   transfer) so a deposit already received is never counted twice. With "varies", the next one
   is planned a week after the last plus 2 days, or on the last day of this week if it's late or
   none has been seen: bills due before it must be covered by cash on hand.
+- **Transactions lag the balance (2026-12-04):** banks report a new balance before the day's
+  transactions post (seen live: balance from Dec 3 including the paycheck, transactions only
+  through Dec 2, because my bank sends no pending items). For about a day a paycheck can be
+  in Cash now and still planned as coming. Tally can't tell for sure, so it warns instead of
+  guessing: when the balance date is newer than the newest transaction in the bills account and
+  a paycheck was due by then (at least 4 days after the last one seen), the plan says Spend up to
+  may be too high by up to one week's deposit.
+- **Which balance (2026-12-04):** cash accounts use the available balance when the bank sends one
+  (it excludes holds); a card that carries a balance uses its balance owed, because SimpleFIN's
+  "available" for a card is credit left (Amex sends 0.00, which first showed the card at $0.00).
 - **Savings sweep (2026-12-03):** *safe to move* = safe to spend − this week's cap − deposits
   not yet received, so only money already in the bills account that no bill, buffer, next week
   or this week's spending needs. The plan shows it with progress toward a savings goal (the
