@@ -19,7 +19,7 @@ import pandas as pd  # noqa: E402
 import streamlit as st  # noqa: E402
 
 from tally.alerts import month_spend  # noqa: E402
-from tally.bills import WEEKDAYS, Bill, PlanSettings, match_payments, schedule  # noqa: E402
+from tally.bills import VARIES, WEEKDAYS, Bill, PlanSettings, match_payments, payday_label, schedule  # noqa: E402
 from tally.budgets import OVERALL, budget_statuses  # noqa: E402
 from tally.categorize import CATEGORIES, NON_SPENDING, Rule  # noqa: E402
 from tally.planning import current_plan, history  # noqa: E402
@@ -137,7 +137,9 @@ with st.sidebar.expander("Weekly plan settings"):
     st.caption("Used for the This week panel and the Sunday plan email.")
     inc = st.number_input("Weekly deposit ($)", min_value=0.0, step=10.0, format="%.2f",
                           value=float(plan_settings.weekly_income), key="plan_income")
-    pday = st.selectbox("Payday", WEEKDAYS, index=plan_settings.payday, key="plan_payday")
+    PAYDAYS = ["Varies"] + list(WEEKDAYS)
+    pday = st.selectbox("Payday", PAYDAYS, key="plan_payday",
+                        index=0 if plan_settings.payday == VARIES else plan_settings.payday + 1)
     cap = st.number_input("Weekly spending cap ($)", min_value=0.0, step=10.0, format="%.2f",
                           value=float(plan_settings.weekly_cap), key="plan_cap")
     buf = st.number_input("Never plan below ($)", min_value=0.0, step=10.0, format="%.2f",
@@ -147,7 +149,8 @@ with st.sidebar.expander("Weekly plan settings"):
                         index=acct_ids.index(plan_settings.account_id) if plan_settings.account_id in acct_ids else 0,
                         format_func=lambda a: "First checking account" if a is None else labels[a])
     if st.button("Save settings", key="plan_save", use_container_width=True):
-        repo.put_plan_settings(PlanSettings(Decimal(str(inc)), WEEKDAYS.index(pday), Decimal(str(cap)),
+        repo.put_plan_settings(PlanSettings(Decimal(str(inc)), VARIES if pday == "Varies" else WEEKDAYS.index(pday),
+                                            Decimal(str(cap)),
                                             Decimal(str(buf)), acct))
         st.rerun()
 
@@ -180,7 +183,9 @@ if plan is not None:
     if plan.undated:
         held.append(f"${plan.undated_reserve:,.2f} for bills with no date yet "
                     f"({', '.join(d.bill.name for d in plan.undated)})")
-    st.caption(f"Deposits expected ${plan.this_week.income:,.2f} ({WEEKDAYS[plan.settings.payday]}). "
+    landing = [d for d in plan.deposits if d <= plan.this_week.end]
+    when = (f", planned for {landing[0]:%a %b %d}" if landing and plan.settings.payday == VARIES else "")
+    st.caption(f"Deposits expected ${plan.this_week.income:,.2f} ({payday_label(plan.settings.payday)}{when}). "
                + "; ".join(held) + ".")
 elif not bills:
     st.caption("Add your bills and weekly plan settings in the sidebar to see a plan for the week.")
