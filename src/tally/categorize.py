@@ -14,11 +14,13 @@ from decimal import Decimal
 CATEGORIES = (
     "Groceries", "Dining", "Gas", "Transport", "Personal care", "Household",
     "Shopping", "Subscriptions", "Utilities", "Cash", "Income",
-    "Transfers", "Fees", "Other", "Uncategorized",
+    "Transfers", "Debt payments", "Fees", "Other", "Uncategorized",
 )
 
 # Categories that are not spending (excluded from budget totals).
-NON_SPENDING = frozenset({"Transfers", "Income"})
+# Debt payments are shown (with "Debt paid" in the dashboard) but aren't spending: the purchases
+# were counted, or happened, when they were made, and paying extra should never trip a budget.
+NON_SPENDING = frozenset({"Transfers", "Income", "Debt payments"})
 
 
 @dataclass(frozen=True)
@@ -45,9 +47,12 @@ DEFAULT_RULES: tuple[Rule, ...] = tuple(
     _r(10, "Dining", "UBER EATS", "UBEREATS", "DOORDASH", "GRUBHUB")
     # Card payments appear twice (debit in checking, credit on the card). Both are transfers,
     # or every card purchase would be counted as spending a second time.
+    # Payments sent from the bank to a card or store card: debt payments.
+    + _r(14, "Debt payments", "AMEX EPAYMENT", "MACYS AUTO PYMT", "CREDIT CARD PAYMENT", "CAPITAL ONE MOBILE PMT",
+         "APPLECARD GSBANK PAYMENT", "CHASE CREDIT CRD", "EPAYMENT")
+    # The same payment as the card itself reports it (a credit on the card): a transfer.
     + _r(15, "Transfers", "PAYMENT THANK YOU", "AUTOPAY", "AUTOMATIC PAYMENT", "CARD PAYMENT",
-         "CREDIT CARD PAYMENT", "EPAYMENT", "ONLINE PAYMENT", "PAYMENT - THANK YOU", "CAPITAL ONE MOBILE PMT",
-         "APPLECARD GSBANK PAYMENT", "AMEX EPAYMENT", "CHASE CREDIT CRD")
+         "ONLINE PAYMENT", "PAYMENT - THANK YOU")
     + _r(20, "Transfers", "ZELLE", "VENMO", "CASH APP", "ONLINE TRANSFER", "TRANSFER TO", "TRANSFER FROM",
          # Moves between your own bank and Fidelity accounts (savings sweeps), on either side
          "FID BKG SVC", "MONEYLINE", "ELECTRONIC FUNDS TRANSFER", "TRANSFERRED FROM", "TRANSFERRED TO")
