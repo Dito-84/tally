@@ -367,3 +367,40 @@ def test_savings_settings_round_trip(repo):  # noqa: F811
                      savings_goal=D(1657), savings_account_id="E")
     repo.put_plan_settings(s)
     assert repo.get_plan_settings() == s
+
+
+# ---------------------------------------------------------------- transactions lagging the balance
+
+def _lag_plan(balance_as_of, txns_through, last_deposit, income="650"):
+    from tally.bills import VARIES
+    s = PlanSettings(weekly_income=D(income), payday=VARIES, weekly_cap=D(310))
+    today = date(2026, 12, 4)
+    p = plan_week(today, D(700), schedule([], {}, today), s, last_deposit)
+    p.balance_as_of, p.txns_through = balance_as_of, txns_through
+    return p
+
+
+def test_warns_when_a_paycheck_may_be_in_the_balance_but_not_yet_in_transactions():
+    # Dec 4 sync: balance from Dec 3 (includes the paycheck), transactions only through Dec 2.
+    p = _lag_plan(date(2026, 12, 3), date(2026, 12, 2), last_deposit=date(2026, 11, 26))
+    assert p.deposit_may_be_double_counted
+    [w] = [w for w in p.warnings if "counted twice" in w]
+    assert "through Dec 02" in w and "from Dec 03" in w and "$650.00" in w
+
+
+def test_no_lag_warning_when_caught_up_too_soon_after_a_paycheck_or_no_income():
+    caught_up = _lag_plan(date(2026, 12, 3), date(2026, 12, 3), date(2026, 11, 26))
+    recent_pay = _lag_plan(date(2026, 12, 3), date(2026, 12, 2), date(2026, 12, 1))  # next one not due yet
+    no_income = _lag_plan(date(2026, 12, 3), date(2026, 12, 2), None, income="0")
+    unknown = _lag_plan(None, date(2026, 12, 2), date(2026, 11, 26))
+    for p in (caught_up, recent_pay, no_income, unknown):
+        assert not p.deposit_may_be_double_counted
+        assert not any("counted twice" in w for w in p.warnings)
+
+
+def test_current_plan_reads_balance_date_and_newest_transaction(repo):  # noqa: F811
+    _svc(repo, Outbox(), runs=1).run(NOW)            # fixture balance-date = NOW (Nov 30, New York)
+    repo.put_plan_settings(SETTINGS_650)
+    p = current_plan(repo, date(2026, 12, 1))
+    assert p.balance_as_of == date(2026, 11, 30)
+    assert p.txns_through is not None and p.txns_through <= date(2026, 11, 30)

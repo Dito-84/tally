@@ -45,3 +45,11 @@ def test_account_label():
     assert account_label({"org_name": "Fidelity", "name": "Spending (0061)"}) == "Fidelity Spending (0061)"
     assert account_label({"org_name": None, "name": "Checking"}) == "Checking"
     assert account_label({"account_id": "ACT-9"}) == "ACT-9"
+
+
+def test_shown_balance_uses_available_for_cash_and_owed_for_cards():
+    from tally.report import shown_balance
+    assert shown_balance({"balance": "700.00", "available_balance": "650.00"}) == Decimal("650.00")  # hold
+    assert shown_balance({"balance": "700.00"}) == Decimal("700.00")
+    assert shown_balance({"balance": "-2047.78", "available_balance": "0.00"}) == Decimal("-2047.78")
+    assert shown_balance({"balance": "-25.00", "available_balance": "-25.00"}) == Decimal("-25.00")  # overdrawn
