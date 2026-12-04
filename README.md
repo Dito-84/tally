@@ -1,4 +1,4 @@
-# Tally
+# <img src="docs/img/logo.svg" width="36" height="36" alt=""> Tally
 
 [![ci](https://github.com/Dito-84/tally/actions/workflows/ci.yml/badge.svg)](https://github.com/Dito-84/tally/actions/workflows/ci.yml)
 ![Python 3.12](https://img.shields.io/badge/python-3.12-blue)
@@ -74,7 +74,7 @@ All thirteen ADRs, the data model, the Well-Architected review, costs and risks:
 
 ## Quality
 
-- **147 tests**: unit, edge-case (pending→posted, refunds, unicode merchants, redirect refusal,
+- **148 tests**: unit, edge-case (pending→posted, refunds, unicode merchants, redirect refusal,
   midnight boundaries), end-to-end ingest against moto DynamoDB, and dashboard tests with
   Streamlit's AppTest.
 - **CI:** ruff, cfn-lint, tests and gitleaks on every push; Dependabot weekly.
@@ -98,7 +98,7 @@ src/handlers/     Lambda entry point (thin AWS wiring)
 template.yaml     all infrastructure (AWS SAM)
 scripts/          claim_simplefin.py (token claim into SSM), bills.py (bill import, weekly plan)
 dashboard/        local Streamlit dashboard (no public endpoint)
-tests/            147 tests: unit, edge-case, end-to-end ingest (moto) and dashboard (AppTest)
+tests/            148 tests: unit, edge-case, end-to-end ingest (moto) and dashboard (AppTest)
 docs/             architecture & ADRs, pre-launch review, secrets audit, incident write-up
 ```
 
