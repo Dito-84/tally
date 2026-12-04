@@ -6,7 +6,7 @@
 
 **A serverless personal-finance tracker on AWS that replaces Rocket Money's tracking features
 for about $1.50 a month.** Once a day it pulls my bank and card transactions, categorizes them,
-tracks budgets, detects subscriptions and emails me only when something needs attention.
+tracks bills and budgets, plans each week, detects subscriptions and emails me only when something needs attention.
 
 It runs in production on my own accounts. The interesting part isn't the features; it's the
 decisions: every major one is written up as an ADR with the options considered, and the
@@ -45,8 +45,9 @@ flowchart LR
 | **Exactly-once data** | Keys include the account (IDs are unique per account only), `Decimal` end to end, 10-day overlap re-fetch, pending→posted reconciliation, manual categories never overwritten | [ADR-09](docs/architecture.md#adr-09--data-correctness) |
 | **Heartbeat alarm with missing data = breaching** | Catches the failure an errors alarm can't: a schedule that silently stops firing | [ADR-11](docs/architecture.md#adr-11--observability) |
 | **Budgets stored in DynamoDB, edited in the dashboard** | Change a limit without a redeploy; emails at 80% and over, once each per month | [ADR-12](docs/architecture.md#adr-12--budgets-per-category--overall-set-in-the-dashboard-2026-12-03) |
+| **Bill due dates learned from real payments** | Recurring detection needs ~3 months and can't see one-offs; matching charges to a bill list gives due dates from week one, flags missed payments, and drives a weekly safe-to-spend plan | [ADR-13](docs/architecture.md#adr-13--bills-and-the-weekly-plan-2026-12-03) |
 
-All twelve ADRs, the data model, the Well-Architected review, costs and risks:
+All thirteen ADRs, the data model, the Well-Architected review, costs and risks:
 [`docs/architecture.md`](docs/architecture.md).
 
 ## Security
@@ -73,7 +74,7 @@ All twelve ADRs, the data model, the Well-Architected review, costs and risks:
 
 ## Quality
 
-- **100 tests**: unit, edge-case (pending→posted, refunds, unicode merchants, redirect refusal,
+- **119 tests**: unit, edge-case (pending→posted, refunds, unicode merchants, redirect refusal,
   midnight boundaries), end-to-end ingest against moto DynamoDB, and dashboard tests with
   Streamlit's AppTest.
 - **CI:** ruff, cfn-lint, tests and gitleaks on every push; Dependabot weekly.
@@ -95,9 +96,9 @@ reasoning behind every decision is in the ADRs.
 src/tally/        domain code: SimpleFIN client, parsing, rules, recurring detection, budgets, alerts, repository
 src/handlers/     Lambda entry point (thin AWS wiring)
 template.yaml     all infrastructure (AWS SAM)
-scripts/          claim_simplefin.py: one-time token claim into SSM
+scripts/          claim_simplefin.py (token claim into SSM), bills.py (bill import, weekly plan)
 dashboard/        local Streamlit dashboard (no public endpoint)
-tests/            100 tests: unit, edge-case, end-to-end ingest (moto) and dashboard (AppTest)
+tests/            119 tests: unit, edge-case, end-to-end ingest (moto) and dashboard (AppTest)
 docs/             architecture & ADRs, pre-launch review, secrets audit, incident write-up
 ```
 
@@ -140,6 +141,17 @@ make dashboard                    # http://127.0.0.1:8501
 - **Alerts** arrive by email for sync failures, bank-connection problems, charges at or above
   `LargeTxnThreshold`, budgets reaching 80% or going over (once each per month), balances under `LowBalanceThreshold`, and
   newly detected recurring charges. Quiet days send nothing.
+- **Bills and the weekly plan:** list your bills once, then Tally learns each due date from
+  the payments it sees and plans each week: cash, deposits, bills due, what to hold for next
+  week, and how much is **safe to spend**. It arrives by email every Sunday, shows in the
+  dashboard's *This week* panel, and `make week` prints it any time.
+  ```bash
+  make bills-import                 # loads bills.local.csv (git-ignored; format in scripts/bills.py)
+  make plan-settings ARGS="--income 800 --payday fri --cap 350"
+  make week                         # this week's plan
+  make bills                        # every bill: next due, last paid
+  ```
+  Bills and settings can also be added or edited in the dashboard sidebar.
 - **Budgets:** in the dashboard sidebar open **Budgets**, pick *Overall* or a category, enter a
   monthly limit and **Save** (or **Remove**). Progress bars show spent vs limit and whether you're
   above the straight-line pace for the month. Budgets cover all accounts together.

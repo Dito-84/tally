@@ -11,10 +11,12 @@ from zoneinfo import ZoneInfo
 
 from . import metrics
 from .alerts import DigestInput, build_digest, month_spend
+from .bills import format_plan
 from .budgets import OVERALL, budget_statuses, due_alerts, thresholds_up_to
 from .categorize import categorize
 from .config import Settings
 from .models import ProviderError, normalize_merchant, parse_account_set
+from .planning import current_plan
 from .recurring import Charge, detect_recurring
 from .repository import UPSERT_NEW, UPSERT_POSTED, Repository
 
@@ -51,6 +53,7 @@ class RunSummary:
     new_recurring: int
     provider_errors: int
     alert_sent: bool
+    plan_sent: bool = False
 
     def as_dict(self) -> dict[str, Any]:
         return self.__dict__.copy()
@@ -180,10 +183,21 @@ class IngestService:
                 for t in thresholds_up_to(a.threshold):
                     self.repo.mark_alert_sent(f"budget{t}:{a.status.key}", budget_period)
 
+        # Sunday: the week plan, once per ISO week (after a successful send, so a failure retries).
+        plan_sent = False
+        week_key = f"{today:%G-W%V}"
+        if today.weekday() == 6 and not self.repo.alert_sent("week-plan", week_key):
+            plan = current_plan(self.repo, today, history)
+            if plan is not None:
+                self.notifier.publish(*format_plan(plan))
+                self.repo.mark_alert_sent("week-plan", week_key)
+                plan_sent = True
+
         summary = RunSummary(
             window_start=start, window_end=end, accounts=len(accounts), transactions_seen=len(txns),
             new_transactions=new_count, stale_pending_removed=removed, recurring=len(recurring),
             new_recurring=len(new_recurring), provider_errors=len(errors), alert_sent=bool(digest),
+            plan_sent=plan_sent,
         )
         self.repo.put_sync_state(now_ts, summary.as_dict())
         metrics.emit({

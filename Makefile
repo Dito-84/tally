@@ -2,7 +2,7 @@ PROFILE ?= default
 REGION  ?= us-east-1
 STACK   ?= tally
 
-.PHONY: install hooks secrets-scan test lint validate build deploy deploy-guided claim invoke logs dashboard
+.PHONY: install hooks secrets-scan test lint validate build deploy deploy-guided claim invoke logs dashboard week bills bills-import plan-settings
 
 install:            ## create .venv with dev + dashboard deps (needs Python 3.12+)
 	@python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 12) else "Python 3.12+ required, found " + sys.version.split()[0] + ". Run: conda create -n tally python=3.12 -y && conda activate tally")'
@@ -54,3 +54,18 @@ logs:
 dashboard:
 	AWS_PROFILE=$(PROFILE) AWS_REGION=$(REGION) TALLY_TABLE=$(STACK) streamlit run dashboard/app.py \
 		--server.address 127.0.0.1 --browser.gatherUsageStats false
+
+BILLS = python3 scripts/bills.py --profile $(PROFILE) --region $(REGION) --table $(STACK)
+CSV  ?= bills.local.csv
+
+week:               ## print this week's plan: cash, deposits, bills due, safe to spend
+	$(BILLS) week
+
+bills:              ## list bills with last paid and next due
+	$(BILLS) list
+
+bills-import:       ## add/update bills from a CSV (default bills.local.csv, git-ignored)
+	$(BILLS) import $(CSV)
+
+plan-settings:      ## e.g. make plan-settings ARGS="--income 800 --payday fri --cap 350"
+	$(BILLS) settings $(ARGS)
