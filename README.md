@@ -6,7 +6,7 @@
 
 **A serverless personal-finance tracker on AWS that replaces Rocket Money's tracking features
 for about $1.50 a month.** Once a day it pulls my bank and card transactions, categorizes them,
-tracks budgets, detects subscriptions and emails me only when something needs attention.
+tracks bills and budgets, plans each week, detects subscriptions and emails me only when something needs attention.
 
 It runs in production on my own accounts. The interesting part isn't the features; it's the
 decisions: every major one is written up as an ADR with the options considered, and the
@@ -45,8 +45,9 @@ flowchart LR
 | **Exactly-once data** | Keys include the account (IDs are unique per account only), `Decimal` end to end, 10-day overlap re-fetch, pending→posted reconciliation, manual categories never overwritten | [ADR-09](docs/architecture.md#adr-09--data-correctness) |
 | **Heartbeat alarm with missing data = breaching** | Catches the failure an errors alarm can't: a schedule that silently stops firing | [ADR-11](docs/architecture.md#adr-11--observability) |
 | **Budgets stored in DynamoDB, edited in the dashboard** | Change a limit without a redeploy; emails at 80% and over, once each per month | [ADR-12](docs/architecture.md#adr-12--budgets-per-category--overall-set-in-the-dashboard-2026-12-03) |
+| **Bill due dates learned from real payments** | Recurring detection needs ~3 months and can't see one-offs; matching charges to a bill list gives due dates from week one, flags missed payments, and drives a weekly safe-to-spend plan | [ADR-13](docs/architecture.md#adr-13--bills-and-the-weekly-plan-2026-12-03) |
 
-All twelve ADRs, the data model, the Well-Architected review, costs and risks:
+All thirteen ADRs, the data model, the Well-Architected review, costs and risks:
 [`docs/architecture.md`](docs/architecture.md).
 
 ## Security
@@ -73,7 +74,7 @@ All twelve ADRs, the data model, the Well-Architected review, costs and risks:
 
 ## Quality
 
-- **100 tests**: unit, edge-case (pending→posted, refunds, unicode merchants, redirect refusal,
+- **119 tests**: unit, edge-case (pending→posted, refunds, unicode merchants, redirect refusal,
   midnight boundaries), end-to-end ingest against moto DynamoDB, and dashboard tests with
   Streamlit's AppTest.
 - **CI:** ruff, cfn-lint, tests and gitleaks on every push; Dependabot weekly.
@@ -95,9 +96,9 @@ reasoning behind every decision is in the ADRs.
 src/tally/        domain code: SimpleFIN client, parsing, rules, recurring detection, budgets, alerts, repository
 src/handlers/     Lambda entry point (thin AWS wiring)
 template.yaml     all infrastructure (AWS SAM)
-scripts/          claim_simplefin.py: one-time token claim into SSM
+scripts/          claim_simplefin.py (token claim into SSM), bills.py (bill import, weekly plan)
 dashboard/        local Streamlit dashboard (no public endpoint)
-tests/            100 tests: unit, edge-case, end-to-end ingest (moto) and dashboard (AppTest)
+tests/            119 tests: unit, edge-case, end-to-end ingest (moto) and dashboard (AppTest)
 docs/             architecture & ADRs, pre-launch review, secrets audit, incident write-up
 ```
 
