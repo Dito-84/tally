@@ -22,6 +22,19 @@ def plan_account(accounts: list[dict[str, Any]], account_id: str | None) -> dict
     return (checking or accounts or [None])[0]
 
 
+def last_deposit(items: list[dict[str, Any]], account_id: str | None, weekly_income: Decimal,
+                 today: date) -> date | None:
+    """Most recent paycheck-sized deposit into the bills account (at least half the expected
+    weekly deposit, not a transfer between your own accounts)."""
+    if weekly_income <= 0:
+        return None
+    days = [date.fromisoformat(i["local_date"]) for i in items
+            if i.get("account_id") == account_id and i.get("category") != "Transfers"
+            and Decimal(str(i["amount"])) >= weekly_income / 2
+            and date.fromisoformat(i["local_date"]) <= today]
+    return max(days, default=None)
+
+
 def history(repo: Repository, today: date, days: int = LOOKBACK_DAYS) -> list[dict[str, Any]]:
     months = sorted({(today - timedelta(days=d)).strftime("%Y-%m") for d in range(0, days + 1, 10)})
     items: list[dict[str, Any]] = []
@@ -38,5 +51,7 @@ def current_plan(repo: Repository, today: date, items: list[dict[str, Any]] | No
         return None
     acct = plan_account(repo.list_accounts(), settings.account_id)
     cash = Decimal(str(acct.get("available_balance", acct["balance"]))) if acct else Decimal(0)
-    dues = schedule(bills, match_payments(bills, items if items is not None else history(repo, today)), today)
-    return plan_week(today, cash, dues, settings)
+    items = items if items is not None else history(repo, today)
+    dues = schedule(bills, match_payments(bills, items), today)
+    paid_in = last_deposit(items, acct["account_id"] if acct else None, settings.weekly_income, today)
+    return plan_week(today, cash, dues, settings, paid_in)

@@ -10,7 +10,7 @@ from typing import Any
 
 from boto3.dynamodb.conditions import Attr, Key
 
-from .bills import Bill, PlanSettings
+from .bills import VARIES, Bill, PlanSettings
 from .categorize import Rule
 from .models import Account, Transaction
 from .recurring import RecurringCharge
@@ -231,8 +231,8 @@ class Repository:
         )
 
     def put_plan_settings(self, s: PlanSettings) -> None:
-        if not 0 <= s.payday <= 6:
-            raise ValueError("payday must be 0 (Monday) to 6 (Sunday)")
+        if not (0 <= s.payday <= 6 or s.payday == VARIES):
+            raise ValueError("payday must be 0 (Monday) to 6 (Sunday), or VARIES")
         item = {"PK": "PLAN", "SK": "SETTINGS", "weekly_income": s.weekly_income, "payday": s.payday,
                 "weekly_cap": s.weekly_cap, "buffer": s.buffer}
         if s.account_id:

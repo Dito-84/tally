@@ -221,8 +221,13 @@ system rather than a category here. A test guards the category list against this
   A 14-day day-by-day projection shows the lowest balance if the plan is followed.
 - **Delivery:** the Sunday sync emails the plan once per ISO week (marker after a successful
   send); the dashboard shows a *This week* panel; `make week` prints it.
-- **Assumptions to know:** deposits are one fixed amount on one weekday; bills are paid from
-  one account. Uneven income means updating the weekly deposit in the dashboard.
+- **Deposits:** one expected amount a week, on a fixed weekday or "varies". Tally finds the last
+  paycheck-sized deposit into the bills account (at least half the expected amount, not a
+  transfer) so a deposit already received is never counted twice. With "varies", the next one
+  is planned a week after the last plus 2 days, or on the last day of this week if it's late or
+  none has been seen: bills due before it must be covered by cash on hand.
+- **Assumptions to know:** one expected deposit amount; bills paid from one account. Uneven
+  income means updating the weekly deposit in the dashboard.
 
 ---
 

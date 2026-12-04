@@ -20,6 +20,9 @@ from typing import Any
 CENT = Decimal("0.01")
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 GRACE_DAYS = 3  # a payment can take a few days to post before a bill counts as overdue
+VARIES = -1     # payday setting: deposits come about weekly, on no fixed day
+LATE_SLACK = 2  # when payday varies, plan as if a deposit lands up to this many days late
+EARLY_DAYS = 3  # a deposit seen up to this many days before a fixed payday counts for it
 
 
 def compact(text: str) -> str:
@@ -154,7 +157,7 @@ def occurrences(d: Due, start: date, end: date, today: date) -> list[date]:
 @dataclass(frozen=True)
 class PlanSettings:
     weekly_income: Decimal = Decimal(0)
-    payday: int = 4                 # 0 = Monday ... 4 = Friday
+    payday: int = 4                 # 0 = Monday ... 6 = Sunday, or VARIES
     weekly_cap: Decimal = Decimal(0)
     buffer: Decimal = Decimal(0)    # never plan to go below this
     account_id: str | None = None   # the account bills are paid from
@@ -185,6 +188,8 @@ class WeekPlan:
     safe_to_spend: Decimal          # this week's spending that keeps every bill covered
     lowest: Decimal
     lowest_day: date
+    deposits: list[date] = field(default_factory=list)
+    last_deposit: date | None = None
 
     @property
     def spend_limit(self) -> Decimal:
@@ -207,14 +212,37 @@ class WeekPlan:
         return w
 
 
-def _paydays(start: date, end: date, weekday: int) -> list[date]:
-    return [start + timedelta(days=i) for i in range((end - start).days + 1)
-            if (start + timedelta(days=i)).weekday() == weekday]
+def payday_label(payday: int) -> str:
+    return "payday varies" if payday == VARIES else WEEKDAYS[payday]
 
 
-def _week(start: date, today: date, dues: list[Due], s: PlanSettings) -> Week:
+def deposit_dates(today: date, s: PlanSettings, last_deposit: date | None, days: int = 14) -> list[date]:
+    """When the weekly deposit is expected in the next `days` days, never counting one twice.
+
+    Fixed payday: every such weekday, minus any the deposit already arrived for (it may land
+    up to EARLY_DAYS early; one that already arrived is in the cash balance).
+    Payday varies: a week after the last deposit plus LATE_SLACK days; if that's already past
+    (it's late) or no deposit has been seen, assume it lands on the last day of this week.
+    """
+    end = today + timedelta(days=days - 1)
+    if s.weekly_income <= 0:
+        return []
+    if s.payday != VARIES:
+        out = [today + timedelta(days=i) for i in range(days) if (today + timedelta(days=i)).weekday() == s.payday]
+        return [d for d in out if not (last_deposit and last_deposit >= d - timedelta(days=EARLY_DAYS))]
+    first = last_deposit + timedelta(days=7 + LATE_SLACK) if last_deposit else None
+    if first is None or first < today:
+        first = today + timedelta(days=6)
+    out = []
+    while first <= end:
+        out.append(first)
+        first += timedelta(days=7)
+    return out
+
+
+def _week(start: date, today: date, dues: list[Due], s: PlanSettings, deposits: list[date]) -> Week:
     end = start + timedelta(days=6)
-    w = Week(start, end, s.weekly_income * len(_paydays(start, end, s.payday)))
+    w = Week(start, end, s.weekly_income * sum(start <= d <= end for d in deposits))
     for d in dues:
         for when in occurrences(d, start, end, today):
             w.bills.append((when, d))
@@ -222,29 +250,31 @@ def _week(start: date, today: date, dues: list[Due], s: PlanSettings) -> Week:
     return w
 
 
-def plan_week(today: date, cash: Decimal, dues: list[Due], s: PlanSettings) -> WeekPlan:
+def plan_week(today: date, cash: Decimal, dues: list[Due], s: PlanSettings,
+              last_deposit: date | None = None) -> WeekPlan:
     """The next 7 days, and what to hold back for the 7 after.
 
     safe to spend = cash + this week's deposits - this week's bills - the buffer
                     - next week's shortfall (its bills + a week of spending - its deposits)
                     - bills with no known date (held back until they get one)
     """
-    this_week = _week(today, today, dues, s)
-    next_week = _week(today + timedelta(days=7), today, dues, s)
+    deposits = deposit_dates(today, s, last_deposit)
+    this_week = _week(today, today, dues, s, deposits)
+    next_week = _week(today + timedelta(days=7), today, dues, s, deposits)
     undated = [d for d in dues if d.when is None]
     undated_reserve = sum((d.amount for d in undated), Decimal(0))
     reserve = max(next_week.bills_total + s.weekly_cap - next_week.income, Decimal(0))
     safe = (cash + this_week.income - this_week.bills_total - s.buffer - reserve - undated_reserve).quantize(CENT)
 
     plan = WeekPlan(today, cash, s, this_week, next_week, undated, reserve.quantize(CENT),
-                    undated_reserve, safe, Decimal(0), today)
+                    undated_reserve, safe, Decimal(0), today, deposits, last_deposit)
 
     # Day by day for 14 days, if you follow the plan: deposits on payday, bills on their dates,
     # this week's spend limit then next week's cap, each spread evenly over its week.
     bal, lowest, lowest_day = cash, cash, today
     for i in range(14):
         day = today + timedelta(days=i)
-        if day.weekday() == s.payday:
+        if day in deposits:
             bal += s.weekly_income
         bal -= sum((d.amount for when, d in this_week.bills + next_week.bills if when == day), Decimal(0))
         bal -= (plan.spend_limit if i < 7 else s.weekly_cap) / 7
@@ -256,6 +286,16 @@ def plan_week(today: date, cash: Decimal, dues: list[Due], s: PlanSettings) -> W
 
 def _money(v: Decimal) -> str:
     return f"-${abs(v):,.2f}" if v < 0 else f"${v:,.2f}"
+
+
+def _deposit_note(p: WeekPlan) -> str:
+    when = [d for d in p.deposits if p.this_week.start <= d <= p.this_week.end]
+    note = payday_label(p.settings.payday)
+    if p.settings.payday == VARIES:
+        note += f"; planned as if it lands {when[0]:%a %b %d}" if when else "; none expected this week"
+    if p.last_deposit:
+        note += f"; last one {p.last_deposit:%b %d}"
+    return note
 
 
 def format_plan(p: WeekPlan) -> tuple[str, str]:
@@ -270,7 +310,7 @@ def format_plan(p: WeekPlan) -> tuple[str, str]:
         f"(cap {_money(p.settings.weekly_cap)}, safe {_money(p.safe_to_spend)})",
         "",
         f"Cash now:               {_money(p.cash)}",
-        f"Deposits expected:     +{_money(w.income)}  ({WEEKDAYS[p.settings.payday]})",
+        f"Deposits expected:     +{_money(w.income)}  ({_deposit_note(p)})",
         f"Bills this week:       -{_money(w.bills_total)}",
     ]
     lines += [f"    {when:%a %b %d}  {d.bill.name:<24}{_money(d.amount):>10}" for when, d in w.bills]

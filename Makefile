@@ -67,5 +67,5 @@ bills:              ## list bills with last paid and next due
 bills-import:       ## add/update bills from a CSV (default bills.local.csv, git-ignored)
 	$(BILLS) import $(CSV)
 
-plan-settings:      ## e.g. make plan-settings ARGS="--income 800 --payday fri --cap 350"
+plan-settings:      ## e.g. make plan-settings ARGS="--income 800 --payday varies --cap 350"
 	$(BILLS) settings $(ARGS)

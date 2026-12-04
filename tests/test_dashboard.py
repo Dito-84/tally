@@ -109,6 +109,7 @@ def test_bills_and_plan_settings_drive_the_this_week_panel(seeded):
 
     at.number_input(key="plan_income").set_value(800.0).run()
     at.number_input(key="plan_cap").set_value(350.0).run()
+    at.selectbox(key="plan_payday").set_value("Varies").run()
     at.button(key="plan_save").click().run()
     at.text_input(key="bill_name_New_bill").set_value("Netflix").run()
     at.number_input(key="bill_amt_New_bill").set_value(17.99).run()
@@ -119,4 +120,5 @@ def test_bills_and_plan_settings_drive_the_this_week_panel(seeded):
     assert any(h.value.startswith("This week") for h in at.subheader)
     assert any(e.label.startswith("All bills (1)") for e in at.expander)
     assert next(m.value for m in at.metric if m.label == "Spend up to") == "$350.00"
-    assert "Netflix" in at.caption[-1].value or any("Netflix" in c.value for c in at.caption)
+    assert any("Netflix" in c.value for c in at.caption)
+    assert any("payday varies, planned for" in c.value for c in at.caption)
