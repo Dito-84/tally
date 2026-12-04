@@ -74,7 +74,7 @@ All thirteen ADRs, the data model, the Well-Architected review, costs and risks:
 
 ## Quality
 
-- **134 tests**: unit, edge-case (pending→posted, refunds, unicode merchants, redirect refusal,
+- **141 tests**: unit, edge-case (pending→posted, refunds, unicode merchants, redirect refusal,
   midnight boundaries), end-to-end ingest against moto DynamoDB, and dashboard tests with
   Streamlit's AppTest.
 - **CI:** ruff, cfn-lint, tests and gitleaks on every push; Dependabot weekly.
@@ -98,7 +98,7 @@ src/handlers/     Lambda entry point (thin AWS wiring)
 template.yaml     all infrastructure (AWS SAM)
 scripts/          claim_simplefin.py (token claim into SSM), bills.py (bill import, weekly plan)
 dashboard/        local Streamlit dashboard (no public endpoint)
-tests/            134 tests: unit, edge-case, end-to-end ingest (moto) and dashboard (AppTest)
+tests/            141 tests: unit, edge-case, end-to-end ingest (moto) and dashboard (AppTest)
 docs/             architecture & ADRs, pre-launch review, secrets audit, incident write-up
 ```
 
@@ -155,6 +155,10 @@ make dashboard                    # http://127.0.0.1:8501
   The plan also says how much is **safe to move to savings** (money on hand beyond bills, a
   buffer, next week and this week's spending) and tracks a savings goal:
   `make plan-settings ARGS="--buffer 150 --goal 1657"`. Tally never moves money; you do.
+- **Debt payoff:** track each debt from a connected card's balance or a statement balance, with
+  its APR and monthly payment. `make debts` shows payoff dates, interest left, and what extra
+  payments on the highest-rate debt save; the weekly email includes it. Add one with
+  `make debt ARGS='--name Amex --apr 28.74 --payment 72.10 --account "American Express"'`.
 - **Budgets:** in the dashboard sidebar open **Budgets**, pick *Overall* or a category, enter a
   monthly limit and **Save** (or **Remove**). Progress bars show spent vs limit and whether you're
   above the straight-line pace for the month. Budgets cover all accounts together.

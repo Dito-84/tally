@@ -2,7 +2,7 @@ PROFILE ?= default
 REGION  ?= us-east-1
 STACK   ?= tally
 
-.PHONY: install hooks secrets-scan test lint validate build deploy deploy-guided claim invoke logs dashboard week bills bills-import plan-settings
+.PHONY: install hooks secrets-scan test lint validate build deploy deploy-guided claim invoke logs dashboard week bills bills-import plan-settings debts debt
 
 install:            ## create .venv with dev + dashboard deps (needs Python 3.12+)
 	@python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 12) else "Python 3.12+ required, found " + sys.version.split()[0] + ". Run: conda create -n tally python=3.12 -y && conda activate tally")'
@@ -69,3 +69,9 @@ bills-import:       ## add/update bills from a CSV (default bills.local.csv, git
 
 plan-settings:      ## e.g. make plan-settings ARGS="--income 650 --payday varies --cap 350"
 	$(BILLS) settings $(ARGS)
+
+debts:              ## debt balances, payoff dates, and what extra payments save (ARGS="--extra 150")
+	$(BILLS) debts $(ARGS)
+
+debt:               ## add/update a debt, e.g. make debt ARGS='--name Amex --apr 28.74 --payment 72.10 --account "American Express"'
+	$(BILLS) debt $(ARGS)

@@ -1,0 +1,77 @@
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from tally.debts import Debt, avalanche, current_balance, debt_lines, payoff, status, what_if_extra
+from test_ingest_dynamodb import repo  # noqa: F401
+
+D = Decimal
+TODAY = date(2026, 12, 3)
+MACYS = Debt("Macy's", D("9.90"), D(240), D("2028.06"), TODAY, match="MACYS AUTO PYMT")
+
+
+def test_macys_pays_off_in_nine_months():
+    p = payoff(D("2028.06"), D("9.90"), D(240), TODAY)
+    assert p.months == 9 and p.paid_off == date(2027, 9, 3)
+    assert D(80) < p.interest < D(86)                     # about $83 of interest left in total
+
+
+def test_a_payment_below_the_interest_never_pays_off():
+    p = payoff(D(5000), D("28.74"), D(100), TODAY)        # interest ~$119.75/mo
+    assert p.months is None and p.paid_off is None
+    assert payoff(D(0), D("28.74"), D(100), TODAY).months == 0
+
+
+def test_connected_card_balance_is_owed_as_positive():
+    amex = Debt("Amex", D("28.74"), D("72.10"), account_id="AMEX")
+    accounts = [{"account_id": "AMEX", "balance": "-1850.40"}]
+    bal, source, _ = current_balance(amex, accounts, [], TODAY)
+    assert (bal, source) == (D("1850.40"), "connected")
+    assert current_balance(amex, [{"account_id": "AMEX", "balance": "25.00"}], [], TODAY)[0] == 0  # credit
+
+
+def test_entered_balance_takes_off_later_payments_and_adds_interest():
+    items = [
+        {"local_date": "2026-12-16", "amount": "-240", "description": "MACYS AUTO PYMT 722146933001393"},
+        {"local_date": "2026-12-01", "amount": "-240", "description": "MACYS AUTO PYMT 722146933001393"},  # before
+        {"local_date": "2026-12-20", "amount": "-50", "description": "MACYS STORE 123"},              # a purchase
+    ]
+    bal, source, paid = current_balance(MACYS, [], items, date(2026, 12, 20))
+    interest = (D("2028.06") * D("9.90") / D(36500) * 17).quantize(D("0.01"))
+    assert paid == D(240) and source == "estimated from Dec 03"
+    assert bal == D("2028.06") + interest - D(240)
+
+
+def test_avalanche_and_what_if_extra():
+    accounts = [{"account_id": "AMEX", "balance": "-1850.40"}]
+    amex = Debt("Amex", D("28.74"), D("72.10"), account_id="AMEX")
+    sts = avalanche([status(MACYS, [], [], TODAY), status(amex, accounts, [], TODAY)])
+    assert [s.debt.name for s in sts] == ["Amex", "Macy's"]      # highest rate first
+    top = sts[0]
+    assert top.monthly_interest == D("44.32")                    # 1,850.40 x 28.74% / 12
+    months, saved = what_if_extra(top, D(100), TODAY)
+    assert months > 20 and saved > D(500)                        # big win at 28.74%
+    lines = debt_lines(sts)
+    assert lines[0].startswith("  Amex: $1,850.40 at 28.74%, $72.10/mo -> ")
+
+
+def test_debt_crud_and_validation(repo):  # noqa: F811
+    repo.put_debt(MACYS)
+    repo.put_debt(Debt("Amex", D("28.74"), D("72.10"), account_id="AMEX"))
+    assert [d.name for d in repo.list_debts()] == ["Amex", "Macy's"]
+    assert repo.list_debts()[1] == MACYS
+    repo.delete_debt("amex")
+    assert [d.name for d in repo.list_debts()] == ["Macy's"]
+    with pytest.raises(ValueError):
+        repo.put_debt(Debt("Nothing", D(10), D(50)))               # no balance and no account
+    with pytest.raises(ValueError):
+        repo.put_debt(Debt("Free", D(10), D(0), D(100)))           # no payment
+
+
+def test_weekly_plan_email_lists_debts_highest_rate_first():
+    from tally.bills import PlanSettings, format_plan, plan_week
+    p = plan_week(TODAY, D(500), [], PlanSettings(weekly_income=D(650), payday=4, weekly_cap=D(350)))
+    p.debt_lines = debt_lines(avalanche([status(MACYS, [], [], TODAY)]))
+    body = format_plan(p)[1]
+    assert "Debt payoff (highest rate first" in body and "Macy's: $2,028.06 at 9.90%" in body
