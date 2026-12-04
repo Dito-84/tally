@@ -10,6 +10,7 @@ from typing import Any
 
 from boto3.dynamodb.conditions import Attr, Key
 
+from .bills import Bill, PlanSettings
 from .categorize import Rule
 from .models import Account, Transaction
 from .recurring import RecurringCharge
@@ -190,6 +191,53 @@ class Repository:
 
     def delete_budget(self, key: str) -> None:
         self._t.delete_item(Key={"PK": "BUDGETS", "SK": f"BUDGET#{key}"})
+
+    # --- bills and the weekly plan ---------------------------------------------
+    def list_bills(self) -> list[Bill]:
+        out = []
+        for i in self._query_all(KeyConditionExpression=Key("PK").eq("BILLS")):
+            out.append(Bill(
+                name=i["name"], amount=to_decimal(i["amount"]), every_months=int(i.get("every_months", 1)),
+                due_day=int(i["due_day"]) if i.get("due_day") is not None else None,
+                due_date=date.fromisoformat(i["due_date"]) if i.get("due_date") else None,
+                match=i.get("match", ""), active=bool(i.get("active", True)),
+            ))
+        return sorted(out, key=lambda b: b.name.lower())
+
+    def put_bill(self, bill: Bill) -> None:
+        if bill.amount <= 0:
+            raise ValueError("a bill's amount must be greater than zero")
+        if bill.is_once and bill.due_date is None:
+            raise ValueError("a one-off bill needs a date")
+        if bill.due_day is not None and not 1 <= bill.due_day <= 31:
+            raise ValueError("due day must be 1-31")
+        item = {"PK": "BILLS", "SK": f"BILL#{bill.key}", "name": bill.name, "amount": bill.amount,
+                "every_months": bill.every_months, "match": bill.match, "active": bill.active}
+        if bill.due_day is not None:
+            item["due_day"] = bill.due_day
+        if bill.due_date is not None:
+            item["due_date"] = bill.due_date.isoformat()
+        self._t.put_item(Item=item)
+
+    def delete_bill(self, key: str) -> None:
+        self._t.delete_item(Key={"PK": "BILLS", "SK": f"BILL#{key}"})
+
+    def get_plan_settings(self) -> PlanSettings:
+        i = self._t.get_item(Key={"PK": "PLAN", "SK": "SETTINGS"}).get("Item") or {}
+        return PlanSettings(
+            weekly_income=to_decimal(i.get("weekly_income", 0)), payday=int(i.get("payday", 4)),
+            weekly_cap=to_decimal(i.get("weekly_cap", 0)), buffer=to_decimal(i.get("buffer", 0)),
+            account_id=i.get("account_id"),
+        )
+
+    def put_plan_settings(self, s: PlanSettings) -> None:
+        if not 0 <= s.payday <= 6:
+            raise ValueError("payday must be 0 (Monday) to 6 (Sunday)")
+        item = {"PK": "PLAN", "SK": "SETTINGS", "weekly_income": s.weekly_income, "payday": s.payday,
+                "weekly_cap": s.weekly_cap, "buffer": s.buffer}
+        if s.account_id:
+            item["account_id"] = s.account_id
+        self._t.put_item(Item=item)
 
     # --- rules ---------------------------------------------------------------
     def list_user_rules(self) -> list[Rule]:
