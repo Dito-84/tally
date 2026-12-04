@@ -15,7 +15,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Any
+from typing import Any, NamedTuple
 
 CENT = Decimal("0.01")
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
@@ -43,6 +43,15 @@ def add_months(d: date, months: int, day: int | None = None) -> date:
     return date(year, month, min(day or d.day, last))
 
 
+AMOUNT_OFF = Decimal("0.20")  # a matched payment this far from the bill's amount gets flagged
+
+
+class Payment(NamedTuple):
+    day: date
+    amount: Decimal
+    description: str = ""
+
+
 @dataclass(frozen=True)
 class Bill:
     name: str
@@ -66,7 +75,7 @@ class Bill:
         return [p for p in (compact(x) for x in self.match.split("|")) if p]
 
 
-def match_payments(bills: list[Bill], charges: list[dict[str, Any]]) -> dict[str, tuple[date, Decimal]]:
+def match_payments(bills: list[Bill], charges: list[dict[str, Any]]) -> dict[str, Payment]:
     """Latest payment of each recurring bill: {bill key: (date, amount)}.
 
     A charge (money out) belongs to a bill whose pattern is in its description; when several
@@ -74,7 +83,7 @@ def match_payments(bills: list[Bill], charges: list[dict[str, Any]]) -> dict[str
     A bill with no pattern matches only its exact amount, and only when no pattern matched.
     """
     recurring = [b for b in bills if b.active and not b.is_once]
-    latest: dict[str, tuple[date, Decimal]] = {}
+    latest: dict[str, Payment] = {}
     for c in charges:
         amount = -Decimal(str(c["amount"]))
         if amount <= 0:
@@ -87,8 +96,8 @@ def match_payments(bills: list[Bill], charges: list[dict[str, Any]]) -> dict[str
             continue
         bill = min(hits, key=lambda b: (abs(b.amount - amount), b.name))
         day = date.fromisoformat(c["local_date"])
-        if bill.key not in latest or day > latest[bill.key][0]:
-            latest[bill.key] = (day, amount)
+        if bill.key not in latest or day > latest[bill.key].day:
+            latest[bill.key] = Payment(day, amount, str(c.get("description", "")).strip())
     return latest
 
 
@@ -99,6 +108,12 @@ class Due:
     last_paid: date | None = None
     last_amount: Decimal | None = None
     overdue: bool = False    # expected before today and no payment seen
+    last_description: str = ""
+
+    @property
+    def amount_off(self) -> bool:
+        """The last matched payment is far from the bill's amount: maybe the wrong charge."""
+        return self.last_amount is not None and abs(self.last_amount - self.bill.amount) > self.bill.amount * AMOUNT_OFF
 
     @property
     def amount(self) -> Decimal:
@@ -122,16 +137,16 @@ def next_due(bill: Bill, last_paid: date | None, today: date) -> Due:
     return Due(bill, None)
 
 
-def schedule(bills: list[Bill], payments: dict[str, tuple[date, Decimal]], today: date) -> list[Due]:
+def schedule(bills: list[Bill], payments: dict[str, Payment], today: date) -> list[Due]:
     """Every active bill with its next due date, soonest first; one-offs already past are dropped."""
     out = []
     for b in bills:
         if not b.active:
             continue
         paid = payments.get(b.key)
-        d = next_due(b, paid[0] if paid else None, today)
+        d = next_due(b, paid.day if paid else None, today)
         if paid:
-            d = Due(d.bill, d.when, paid[0], paid[1], d.overdue)
+            d = Due(d.bill, d.when, paid.day, paid.amount, d.overdue, paid.description)
         if b.is_once and (d.when is None or d.when < today):
             continue
         out.append(d)
