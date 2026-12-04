@@ -112,9 +112,14 @@ def main() -> int:
     elif args.cmd == "list":
         bills = repo.list_bills()
         for d in schedule(bills, match_payments(bills, history(repo, today)), today):
-            last = f"last paid {d.last_paid:%b %d} (${d.last_amount:,.2f})" if d.last_paid else "no payment seen"
             when = f"{d.when:%a %b %d}" if d.when else "date unknown"
-            print(f"  {when:<12} {d.bill.name:<24} ${d.amount:>8,.2f}   {last}{'  OVERDUE?' if d.overdue else ''}")
+            flags = ("  OVERDUE?" if d.overdue else "") + ("  AMOUNT DIFFERS: check it's the right charge"
+                                                           if d.amount_off else "")
+            print(f"  {when:<12} {d.bill.name:<24} ${d.amount:>8,.2f}{flags}")
+            if d.last_paid:
+                print(f"      last paid {d.last_paid:%b %d} ${d.last_amount:,.2f}  \"{d.last_description[:40]}\"")
+            elif not d.bill.is_once:
+                print("      no payment seen: set the text from your statement (match column)")
     else:
         plan = current_plan(repo, today)
         if plan is None:

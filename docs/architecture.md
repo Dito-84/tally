@@ -214,7 +214,9 @@ system rather than a category here. A test guards the category list against this
   closest amount wins. A bill with no pattern matches its exact amount only, so a varying bill
   (the Amex minimum) needs a pattern. One-offs (a planned Zelle) use their date.
 - **Next due** = last payment + the bill's interval, on its due day if set; a payment made early
-  counts for that cycle. A bill more than 3 days past due with no payment seen is flagged.
+  counts for that cycle. A bill more than 3 days past due with no payment seen is flagged, and so
+  is a match more than 20% off the bill's amount (likely the wrong charge). `make bills` and the
+  dashboard show the statement text each bill matched, so a wrong pattern is easy to spot.
 - **Plan:** *safe to spend this week* = cash in the bills account + this week's deposits −
   this week's bills − next week's shortfall (its bills + a week of spending − its deposits) −
   bills with no known date − a buffer. *Spend up to* = the lower of that and the weekly cap.
