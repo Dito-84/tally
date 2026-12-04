@@ -193,13 +193,14 @@ elif not bills:
 # ---- Bills: next due dates from matched payments
 if bills:
     sched = schedule(bills, match_payments(bills, plan_items), today)
-    late = sum(d.overdue for d in sched)
+    late = sum(d.overdue or d.amount_off for d in sched)
     with st.expander(f"All bills ({len(sched)})" + (f" · {late} to check" if late else ""), expanded=bool(late)):
         st.dataframe(pd.DataFrame([{
         "next due": f"{d.when:%a %b %d}" if d.when else "not sure",
         "bill": d.bill.name, "amount": float(d.amount),
         "last paid": f"{d.last_paid:%b %d} (${d.last_amount:,.2f})" if d.last_paid else "not seen yet",
-        "check": "overdue?" if d.overdue else "",
+        "matched": d.last_description[:40],
+        "check": ", ".join(x for x, on in (("overdue?", d.overdue), ("amount differs", d.amount_off)) if on),
         } for d in sched]), hide_index=True, use_container_width=True,
             column_config={"amount": st.column_config.NumberColumn("amount", format="$%.2f")})
 
