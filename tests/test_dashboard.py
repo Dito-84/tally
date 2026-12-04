@@ -44,6 +44,11 @@ def seeded(monkeypatch):
             **payload["accounts"][0], "id": "ACT-2", "name": "Spending", "balance": "500.00",
             "transactions": [{"id": "S1", "posted": ts, "amount": "-42.00", "description": "SHELL OIL 123"}],
         })
+        # Amex as SimpleFIN sends it: owed as a negative balance, "available" 0.00.
+        payload["accounts"].append({
+            **payload["accounts"][0], "id": "ACT-3", "name": "Cash Magnet Card", "balance": "-2047.78",
+            "available-balance": "0.00", "transactions": [],
+        })
         svc, *_ = _service(repo, [payload])
         svc.run(now)
         yield datetime.fromtimestamp(ts, ZoneInfo("America/New_York")).strftime("%Y-%m")
@@ -140,3 +145,10 @@ def test_reapply_rules_still_works_with_a_debt_and_its_what_if_on_screen(seeded)
     reapply = next(b for b in at.button if b.label == "Re-apply rules")
     reapply.click().run()
     assert not at.exception, at.exception
+
+
+def test_card_shows_balance_owed_not_available_credit(seeded):
+    at = AppTest.from_file(APP, default_timeout=30)
+    at.run()
+    assert not at.exception, at.exception
+    assert "-$2,047.78" in at.button(key="acct_ACT-3").label
