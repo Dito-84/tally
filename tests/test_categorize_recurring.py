@@ -97,3 +97,12 @@ def test_bank_specific_withdrawal_text_needs_a_user_rule():
     desc = "XX6304 WITHDRAWAL 7540 W HILLSBOROUG TAMPA FL PD3299 00000670"
     assert categorize(desc, Decimal("-80")) == ("Uncategorized", "default")  # no built-in guess
     assert categorize(desc, Decimal("-80"), [Rule("XX6304 WITHDRAWAL", "Cash", 50)]) == ("Cash", "rule")
+
+
+def test_store_and_amex_payments_are_debt_payments_not_spending():
+    from tally.budgets import category_spend
+    from tally.categorize import NON_SPENDING
+    for desc in ("MACYS AUTO PYMT 722146933001393", "AMEX EPAYMENT ACH PMT M4764"):
+        assert categorize(desc, Decimal("-240")) == ("Debt payments", "rule")
+    assert "Debt payments" in CATEGORIES and "Debt payments" in NON_SPENDING
+    assert category_spend([{"amount": Decimal("-240"), "category": "Debt payments"}]) == {}
