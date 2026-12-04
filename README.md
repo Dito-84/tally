@@ -1,30 +1,111 @@
 # Tally
 
-A personal, serverless take on Rocket Money's tracking features. Once a day it syncs bank
-transactions, categorizes them, detects subscriptions and bills, and emails you when something
-needs attention. It runs on AWS for about **$1.50/month**, SimpleFIN included.
+[![ci](https://github.com/Dito-84/tally/actions/workflows/ci.yml/badge.svg)](https://github.com/Dito-84/tally/actions/workflows/ci.yml)
+![Python 3.12](https://img.shields.io/badge/python-3.12-blue)
+![AWS SAM](https://img.shields.io/badge/IaC-AWS%20SAM-orange)
 
-- **Pre-launch review:** [`docs/review-2026-12-03.md`](docs/review-2026-12-03.md): bug checks, security and compliance audit.
-- **Secrets audit:** [`docs/security-audit-2026-12-03.md`](docs/security-audit-2026-12-03.md): codebase and full-history scan, prevention controls.
-- **Design and decisions:** [`docs/architecture.md`](docs/architecture.md): ADRs, data
-  model, Well-Architected review, costs, risks.
-- **Stack:** EventBridge Scheduler → Lambda (Python 3.12, arm64) → DynamoDB + S3, with SNS
-  alerts. Bank data comes from SimpleFIN Bridge. Infrastructure is defined in AWS SAM.
+**A serverless personal-finance tracker on AWS that replaces Rocket Money's tracking features
+for about $1.50 a month.** Once a day it pulls my bank and card transactions, categorizes them,
+tracks budgets, detects subscriptions and emails me only when something needs attention.
+
+It runs in production on my own accounts. The interesting part isn't the features; it's the
+decisions: every major one is written up as an ADR with the options considered, and the
+security, data-correctness and cost choices are reviewed against the AWS Well-Architected
+Framework.
+
+![Tally dashboard (sample data)](docs/img/dashboard.png)
+<sub>Dashboard with sample data: budgets with pace, click-to-drill category chart, per-account filter.</sub>
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph AWS["AWS account (us-east-1)"]
+        SCH["EventBridge Scheduler<br/>daily 07:00 ET"] -->|async invoke| ING["Lambda: ingest<br/>Python 3.12 · arm64"]
+        SSM[("SSM SecureString<br/>bank-feed credential")] -.read.-> ING
+        ING -->|raw JSON, every run| S3[("S3 raw zone<br/>versioned · SSE-KMS")]
+        ING -->|idempotent upserts| DDB[("DynamoDB single table<br/>on-demand · PITR · KMS")]
+        ING -->|digest only when needed| SNS["SNS"] --> EMAIL["Email"]
+        ING -->|EMF metrics| CW["CloudWatch alarms<br/>errors · 24h heartbeat"] --> SNS
+        ING -.on failure.-> DLQ[("SQS failure queue")]
+    end
+    SF["SimpleFIN Bridge<br/>read-only bank data"] <-->|HTTPS GET| ING
+    DASH["Streamlit dashboard<br/>localhost only"] -->|scoped IAM| DDB
+```
+
+## Key decisions
+
+| Decision | Why (and what it cost) | ADR |
+|---|---|---|
+| **No VPC** for the Lambda | It only calls public HTTPS endpoints; a VPC would need a NAT gateway (~$32/mo, 20× the whole app) | [ADR-02](docs/architecture.md#adr-02--compute-aws-lambda-python-312-arm64) |
+| **DynamoDB single table + S3 raw zone** | Few, known access patterns → pennies/month and idempotency via keys and conditional writes. Every provider response lands untouched in S3 so history can be replayed after a logic change | [ADR-03](docs/architecture.md#adr-03--storage-dynamodb-single-table--s3-raw-landing-zone) |
+| **SSM SecureString, not Secrets Manager** | Free, KMS-encrypted, IAM-scoped to one parameter; rotation (Secrets Manager's main feature) doesn't apply to this credential | [ADR-05](docs/architecture.md#adr-05--secrets-ssm-parameter-store-securestring) |
+| **No internet-facing API (v1)** | Removes the biggest attack surface (a public endpoint serving bank data). Remote access is designed (CloudFront + Cognito + HTTP API) and deferred, not rejected | [ADR-06](docs/architecture.md#adr-06--no-internet-facing-api-in-v1) |
+| **AWS-managed KMS keys, not a CMK** | CloudTrail visibility of key use at ~$0; a CMK adds $1/mo and key-policy upkeep for a single admin | [ADR-08](docs/architecture.md#adr-08--encryption) |
+| **Exactly-once data** | Keys include the account (IDs are unique per account only), `Decimal` end to end, 10-day overlap re-fetch, pending→posted reconciliation, manual categories never overwritten | [ADR-09](docs/architecture.md#adr-09--data-correctness) |
+| **Heartbeat alarm with missing data = breaching** | Catches the failure an errors alarm can't: a schedule that silently stops firing | [ADR-11](docs/architecture.md#adr-11--observability) |
+| **Budgets stored in DynamoDB, edited in the dashboard** | Change a limit without a redeploy; emails at 80% and over, once each per month | [ADR-12](docs/architecture.md#adr-12--budgets-per-category--overall-set-in-the-dashboard-2026-12-03) |
+
+All twelve ADRs, the data model, the Well-Architected review, costs and risks:
+[`docs/architecture.md`](docs/architecture.md).
+
+## Security
+
+- **Least-privilege IAM, written by hand:** SAM's built-in policy templates were replaced because
+  they granted `Scan`, `PutObjectAcl` and `PutLifecycleConfiguration` (which would let the
+  function expire its own raw history). The function can write only `raw/*` in S3 and read one
+  SSM parameter.
+- **Encryption** at rest (KMS) and in transit; the S3 bucket policy denies non-TLS requests.
+- **The bank credential is never printed, logged or committed:** read with hidden input, written
+  straight to SSM; the HTTP client refuses redirects so the auth header can't leak to another host.
+- **Secret scanning:** pre-commit hooks (detect-secrets), gitleaks in CI on every push plus a
+  weekly full-history scan, GitHub push protection, and a [secrets audit](docs/security-audit-2026-12-03.md).
+- **Account guardrails:** root MFA with no access keys, multi-region CloudTrail, $5 AWS Budget.
+
+## Cost (monthly)
+
+| Item | Est. |
+|---|---|
+| SimpleFIN Bridge ($15/yr) | $1.25 |
+| Lambda, DynamoDB on-demand + PITR, S3, SNS, SSM | ≤ $0.06 |
+| CloudWatch: 2 alarms + logs | ~$0.20 |
+| **Total** | **≈ $1.50** |
+
+## Quality
+
+- **100 tests**: unit, edge-case (pending→posted, refunds, unicode merchants, redirect refusal,
+  midnight boundaries), end-to-end ingest against moto DynamoDB, and dashboard tests with
+  Streamlit's AppTest.
+- **CI:** ruff, cfn-lint, tests and gitleaks on every push; Dependabot weekly.
+- **[Pre-launch review](docs/review-2026-12-03.md):** 18 issues found and fixed before launch,
+  including one that would have failed the first deploy.
+- **[Incident write-up](docs/incident-2026-12-03-simplefin-date-range.md):** the first live
+  sync hit an undocumented 45-day provider limit; the run failed safely, and the fix shipped with
+  tests in about 10 minutes.
+
+## How it was built
+
+Built with Claude Code as an AI pair-programmer for design, implementation and review. I set
+the requirements, made the final calls on each trade-off and run it in production; the
+reasoning behind every decision is in the ADRs.
+
+## Repository layout
 
 ```
-src/tally/        domain code: SimpleFIN client, parsing, rules, recurring detection, alerts, repository
+src/tally/        domain code: SimpleFIN client, parsing, rules, recurring detection, budgets, alerts, repository
 src/handlers/     Lambda entry point (thin AWS wiring)
-template.yaml     all infrastructure
+template.yaml     all infrastructure (AWS SAM)
 scripts/          claim_simplefin.py: one-time token claim into SSM
 dashboard/        local Streamlit dashboard (no public endpoint)
-tests/            57 tests: unit, edge-case and end-to-end ingest against moto DynamoDB
+tests/            100 tests: unit, edge-case, end-to-end ingest (moto) and dashboard (AppTest)
+docs/             architecture & ADRs, pre-launch review, secrets audit, incident write-up
 ```
 
 ## Setup (macOS)
 
 **1. Tools**
 ```bash
-brew install awscli aws-sam-cli
+brew install awscli aws-sam-cli    # or the official AWS .pkg installers / pip install aws-sam-cli
 aws configure                     # or: aws configure sso
 make install && source .venv/bin/activate
 make validate                     # lint + tests + template validation
@@ -51,7 +132,7 @@ the first sync succeeds; this is expected.
 **5. First sync and dashboard**
 ```bash
 make invoke                       # sync now instead of waiting for 07:00 ET
-make dashboard                    # http://localhost:8501
+make dashboard                    # http://127.0.0.1:8501
 ```
 
 ## Day to day
@@ -104,6 +185,11 @@ For a least-privilege IAM user or role on your Mac (replace the account ID):
 | Need to rebuild history | Raw responses are in the S3 bucket under `raw/simplefin/dt=…/` |
 
 ## Roadmap
-Claude API fallback for uncategorized merchants · savings / emergency-fund
-and debt-payoff tracking · year-end spending summary · remote dashboard (CloudFront + Cognito +
-HTTP API) · Athena "gold" layer. See `docs/architecture.md` §8.
+
+- **Remote dashboard:** S3 + CloudFront, Cognito with MFA, API Gateway HTTP API with a JWT
+  authorizer (ADR-06 phase 2)
+- **CI/CD:** GitHub OIDC role for `sam deploy` (no long-lived AWS keys in GitHub)
+- Claude API fallback for uncategorized merchants · savings / emergency-fund and debt-payoff
+  tracking · year-end spending summary · Athena "gold" layer
+
+See [`docs/architecture.md`](docs/architecture.md) §8.
