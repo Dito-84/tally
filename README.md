@@ -74,7 +74,7 @@ All thirteen ADRs, the data model, the Well-Architected review, costs and risks:
 
 ## Quality
 
-- **125 tests**: unit, edge-case (pending→posted, refunds, unicode merchants, redirect refusal,
+- **131 tests**: unit, edge-case (pending→posted, refunds, unicode merchants, redirect refusal,
   midnight boundaries), end-to-end ingest against moto DynamoDB, and dashboard tests with
   Streamlit's AppTest.
 - **CI:** ruff, cfn-lint, tests and gitleaks on every push; Dependabot weekly.
@@ -98,7 +98,7 @@ src/handlers/     Lambda entry point (thin AWS wiring)
 template.yaml     all infrastructure (AWS SAM)
 scripts/          claim_simplefin.py (token claim into SSM), bills.py (bill import, weekly plan)
 dashboard/        local Streamlit dashboard (no public endpoint)
-tests/            125 tests: unit, edge-case, end-to-end ingest (moto) and dashboard (AppTest)
+tests/            131 tests: unit, edge-case, end-to-end ingest (moto) and dashboard (AppTest)
 docs/             architecture & ADRs, pre-launch review, secrets audit, incident write-up
 ```
 
@@ -152,6 +152,9 @@ make dashboard                    # http://127.0.0.1:8501
   make bills                        # every bill: next due, last paid
   ```
   Bills and settings can also be added or edited in the dashboard sidebar.
+  The plan also says how much is **safe to move to savings** (money on hand beyond bills, a
+  buffer, next week and this week's spending) and tracks a savings goal:
+  `make plan-settings ARGS="--buffer 150 --goal 1657"`. Tally never moves money; you do.
 - **Budgets:** in the dashboard sidebar open **Budgets**, pick *Overall* or a category, enter a
   monthly limit and **Save** (or **Remove**). Progress bars show spent vs limit and whether you're
   above the straight-line pace for the month. Budgets cover all accounts together.
