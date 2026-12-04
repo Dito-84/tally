@@ -82,3 +82,18 @@ def test_digest_none_when_quiet_and_flags_when_not():
     subject, body = build_digest(noisy)
     assert "large charge" in subject and "over budget" in subject
     assert "$50.00 over" in body and "BEST BUY" in body
+
+
+def test_atm_cash_is_spending_and_atm_fees_stay_fees():
+    from tally.categorize import NON_SPENDING
+    assert categorize("ATM WITHDRAWAL 0042 MAIN ST", Decimal("-100")) == ("Cash", "rule")
+    assert categorize("CASH WITHDRAWAL BRANCH 12", Decimal("-60")) == ("Cash", "rule")
+    assert categorize("ATM FEE NON-NETWORK", Decimal("-3.00")) == ("Fees", "rule")
+    assert categorize("ATM SURCHARGE", Decimal("-2.50")) == ("Fees", "rule")
+    assert "Cash" in CATEGORIES and "Cash" not in NON_SPENDING
+
+
+def test_bank_specific_withdrawal_text_needs_a_user_rule():
+    desc = "XX0000 WITHDRAWAL 100 MAIN ST ANYTOWN ST PD0000 00000000"
+    assert categorize(desc, Decimal("-80")) == ("Uncategorized", "default")  # no built-in guess
+    assert categorize(desc, Decimal("-80"), [Rule("XX0000 WITHDRAWAL", "Cash", 50)]) == ("Cash", "rule")
