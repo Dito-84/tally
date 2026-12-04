@@ -74,7 +74,7 @@ All thirteen ADRs, the data model, the Well-Architected review, costs and risks:
 
 ## Quality
 
-- **119 tests**: unit, edge-case (pending→posted, refunds, unicode merchants, redirect refusal,
+- **124 tests**: unit, edge-case (pending→posted, refunds, unicode merchants, redirect refusal,
   midnight boundaries), end-to-end ingest against moto DynamoDB, and dashboard tests with
   Streamlit's AppTest.
 - **CI:** ruff, cfn-lint, tests and gitleaks on every push; Dependabot weekly.
@@ -98,7 +98,7 @@ src/handlers/     Lambda entry point (thin AWS wiring)
 template.yaml     all infrastructure (AWS SAM)
 scripts/          claim_simplefin.py (token claim into SSM), bills.py (bill import, weekly plan)
 dashboard/        local Streamlit dashboard (no public endpoint)
-tests/            119 tests: unit, edge-case, end-to-end ingest (moto) and dashboard (AppTest)
+tests/            124 tests: unit, edge-case, end-to-end ingest (moto) and dashboard (AppTest)
 docs/             architecture & ADRs, pre-launch review, secrets audit, incident write-up
 ```
 
@@ -147,7 +147,7 @@ make dashboard                    # http://127.0.0.1:8501
   dashboard's *This week* panel, and `make week` prints it any time.
   ```bash
   make bills-import                 # loads bills.local.csv (git-ignored; format in scripts/bills.py)
-  make plan-settings ARGS="--income 650 --payday fri --cap 350"
+  make plan-settings ARGS="--income 650 --payday varies --cap 350"   # or --payday fri
   make week                         # this week's plan
   make bills                        # every bill: next due, last paid
   ```

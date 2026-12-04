@@ -245,3 +245,63 @@ def test_csv_import_parses_and_reports_bad_lines():
     assert bills[2].due_date == date(2026, 12, 11)
     with pytest.raises(ValueError, match="line 2"):
         cli.parse_rows(["name,amount", "Broken,abc"])
+
+
+# ---------------------------------------------------------------- when deposits are expected
+
+def test_fixed_payday_skips_a_deposit_that_already_arrived():
+    from tally.bills import deposit_dates
+    s = SETTINGS_650  # Fridays
+    thu = date(2026, 12, 3)
+    assert deposit_dates(thu, s, None) == [date(2026, 12, 4), date(2026, 12, 11)]
+    # Friday's deposit landed a day early (Thu): it's in the cash balance, so don't count Dec 4 again.
+    assert deposit_dates(thu, s, date(2026, 12, 3)) == [date(2026, 12, 11)]
+    # Last week's deposit doesn't cancel this week's.
+    assert deposit_dates(thu, s, date(2026, 11, 27)) == [date(2026, 12, 4), date(2026, 12, 11)]
+
+
+def test_varying_payday_expects_a_week_after_the_last_plus_slack():
+    from tally.bills import VARIES, deposit_dates
+    s = PlanSettings(weekly_income=D(650), payday=VARIES, weekly_cap=D(350))
+    thu = date(2026, 12, 3)
+    # Last deposit Mon Nov 30: next planned Wed Dec 9 (7 days + 2 days late), then Dec 16.
+    assert deposit_dates(thu, s, date(2026, 11, 30)) == [date(2026, 12, 9), date(2026, 12, 16)]
+    # Already late (last one Nov 20) or never seen: assume the last day of this week.
+    assert deposit_dates(thu, s, date(2026, 11, 20)) == [date(2026, 12, 9), date(2026, 12, 16)]
+    assert deposit_dates(thu, s, None) == [date(2026, 12, 9), date(2026, 12, 16)]
+    # Arrived today: it's in cash; the next one is next week.
+    assert deposit_dates(thu, s, thu) == [date(2026, 12, 12)]
+    assert deposit_dates(thu, PlanSettings(payday=VARIES), None) == []
+
+
+def test_varying_payday_plans_bills_before_the_deposit_from_cash():
+    from tally.bills import VARIES
+    s = PlanSettings(weekly_income=D(650), payday=VARIES, weekly_cap=D(350))
+    p = plan_week(date(2026, 12, 6), D(400), schedule(PLAN_BILLS, {}, date(2026, 12, 6)), s)
+    # Same totals as a Friday payday, but the deposit is assumed on Sat Dec 12, after
+    # Amex (8th) and the Zelle (11th), so the low point comes earlier in the week.
+    assert p.this_week.income == D(650) and p.safe_to_spend == D("690.77")
+    assert p.deposits[0] == date(2026, 12, 12)
+    _, body = format_plan(p)
+    assert "payday varies; planned as if it lands Sat Dec 12" in body
+
+
+def test_last_deposit_ignores_transfers_small_credits_and_other_accounts():
+    from tally.planning import last_deposit
+    items = [
+        {"account_id": "BOT", "local_date": "2026-11-27", "amount": "700", "category": "Income"},
+        {"account_id": "BOT", "local_date": "2026-12-01", "amount": "300", "category": "Transfers"},
+        {"account_id": "BOT", "local_date": "2026-12-02", "amount": "12.50", "category": "Income"},
+        {"account_id": "FID", "local_date": "2026-12-02", "amount": "900", "category": "Income"},
+    ]
+    assert last_deposit(items, "BOT", D(650), date(2026, 12, 3)) == date(2026, 11, 27)
+    assert last_deposit(items, "BOT", D(0), date(2026, 12, 3)) is None
+
+
+def test_varies_round_trips_through_storage(repo):  # noqa: F811
+    from tally.bills import VARIES
+    s = PlanSettings(weekly_income=D(650), payday=VARIES, weekly_cap=D(350))
+    repo.put_plan_settings(s)
+    assert repo.get_plan_settings() == s
+    with pytest.raises(ValueError):
+        repo.put_plan_settings(PlanSettings(payday=9))
