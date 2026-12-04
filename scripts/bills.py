@@ -16,7 +16,7 @@ CSV columns (header row required; blank cells are fine):
 
 Usage:
     python scripts/bills.py import bills.local.csv
-    python scripts/bills.py settings --income 650 --payday varies --cap 350 [--buffer 50]
+    python scripts/bills.py settings --income 650 --payday varies --cap 350 [--buffer 150] [--goal 1657]
         --payday: mon..sun, or varies (deposits come about weekly on no fixed day)
     python scripts/bills.py week
     python scripts/bills.py list
@@ -82,6 +82,7 @@ def main() -> int:
                     help="weekday of the deposit, or 'varies' if it moves around")
     st.add_argument("--cap", type=Decimal)
     st.add_argument("--buffer", type=Decimal)
+    st.add_argument("--goal", type=Decimal, help="savings goal, e.g. 1657 for the starter emergency fund")
     sub.add_parser("week", help="print this week's plan")
     sub.add_parser("list", help="print your bills with last paid and next due")
     args = parser.parse_args()
@@ -105,10 +106,12 @@ def main() -> int:
         payday = s.payday if args.payday is None else (VARIES if args.payday == "varies" else days.index(args.payday))
         s = PlanSettings(weekly_income=s.weekly_income if args.income is None else args.income, payday=payday,
                          weekly_cap=s.weekly_cap if args.cap is None else args.cap,
-                         buffer=s.buffer if args.buffer is None else args.buffer, account_id=s.account_id)
+                         buffer=s.buffer if args.buffer is None else args.buffer, account_id=s.account_id,
+                         savings_goal=s.savings_goal if args.goal is None else args.goal,
+                         savings_account_id=s.savings_account_id)
         repo.put_plan_settings(s)
         print(f"Weekly income ${s.weekly_income:,.2f} ({payday_label(s.payday)}), "
-              f"spending cap ${s.weekly_cap:,.2f}, buffer ${s.buffer:,.2f}.")
+              f"spending cap ${s.weekly_cap:,.2f}, buffer ${s.buffer:,.2f}, savings goal ${s.savings_goal:,.2f}.")
     elif args.cmd == "list":
         bills = repo.list_bills()
         for d in schedule(bills, match_payments(bills, history(repo, today)), today):
