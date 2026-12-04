@@ -16,7 +16,8 @@ CSV columns (header row required; blank cells are fine):
 
 Usage:
     python scripts/bills.py import bills.local.csv
-    python scripts/bills.py settings --income 650 --payday fri --cap 350 [--buffer 50]
+    python scripts/bills.py settings --income 650 --payday varies --cap 350 [--buffer 50]
+        --payday: mon..sun, or varies (deposits come about weekly on no fixed day)
     python scripts/bills.py week
     python scripts/bills.py list
 """
@@ -34,7 +35,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import boto3  # noqa: E402
 
-from tally.bills import WEEKDAYS, Bill, PlanSettings, format_plan, match_payments, schedule  # noqa: E402
+from tally.bills import (  # noqa: E402
+    VARIES,
+    WEEKDAYS,
+    Bill,
+    PlanSettings,
+    format_plan,
+    match_payments,
+    payday_label,
+    schedule,
+)
 from tally.planning import current_plan, history  # noqa: E402
 from tally.repository import Repository  # noqa: E402
 
@@ -68,7 +78,8 @@ def main() -> int:
     imp.add_argument("csv")
     st = sub.add_parser("settings", help="set the weekly plan's income, payday, cap and buffer")
     st.add_argument("--income", type=Decimal)
-    st.add_argument("--payday", choices=[d[:3].lower() for d in WEEKDAYS])
+    st.add_argument("--payday", choices=[d[:3].lower() for d in WEEKDAYS] + ["varies"],
+                    help="weekday of the deposit, or 'varies' if it moves around")
     st.add_argument("--cap", type=Decimal)
     st.add_argument("--buffer", type=Decimal)
     sub.add_parser("week", help="print this week's plan")
@@ -90,12 +101,13 @@ def main() -> int:
         print(f"Saved {len(bills)} bill(s). Run `make week` to see the plan.")
     elif args.cmd == "settings":
         s = repo.get_plan_settings()
-        payday = s.payday if args.payday is None else [d[:3].lower() for d in WEEKDAYS].index(args.payday)
+        days = [d[:3].lower() for d in WEEKDAYS]
+        payday = s.payday if args.payday is None else (VARIES if args.payday == "varies" else days.index(args.payday))
         s = PlanSettings(weekly_income=s.weekly_income if args.income is None else args.income, payday=payday,
                          weekly_cap=s.weekly_cap if args.cap is None else args.cap,
                          buffer=s.buffer if args.buffer is None else args.buffer, account_id=s.account_id)
         repo.put_plan_settings(s)
-        print(f"Weekly income ${s.weekly_income:,.2f} on {WEEKDAYS[s.payday]}s, "
+        print(f"Weekly income ${s.weekly_income:,.2f} ({payday_label(s.payday)}), "
               f"spending cap ${s.weekly_cap:,.2f}, buffer ${s.buffer:,.2f}.")
     elif args.cmd == "list":
         bills = repo.list_bills()
