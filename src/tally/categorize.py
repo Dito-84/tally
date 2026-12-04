@@ -13,7 +13,7 @@ from decimal import Decimal
 
 CATEGORIES = (
     "Groceries", "Dining", "Gas", "Transport", "Personal care", "Household",
-    "Shopping", "Subscriptions", "Utilities", "Income",
+    "Shopping", "Subscriptions", "Utilities", "Cash", "Income",
     "Transfers", "Fees", "Other", "Uncategorized",
 )
 
@@ -64,7 +64,11 @@ DEFAULT_RULES: tuple[Rule, ...] = tuple(
          "AT&T", "CITY OF TAMPA")
     + _r(80, "Personal care", "CVS", "WALGREENS", "GREAT CLIPS", "ULTA")
     + _r(90, "Shopping", "AMAZON", "AMZN", "BEST BUY", "HOME DEPOT", "LOWES")
-    + _r(95, "Fees", "OVERDRAFT", "SERVICE FEE", "ATM FEE", "INTEREST CHARGE")
+    # Cash counts as spending when it's withdrawn: Tally can't see what it buys, and leaving it out
+    # would make spending look lower than it is. Fees first, so an "ATM FEE" isn't counted as cash.
+    + _r(85, "Fees", "ATM FEE", "ATM SURCHARGE")
+    + _r(90, "Cash", "ATM WITHDRAWAL", "ATM W/D", "ATM CASH", "CASH WITHDRAWAL", "ATM WD")
+    + _r(95, "Fees", "OVERDRAFT", "SERVICE FEE", "INTEREST CHARGE")
 )
 
 
