@@ -84,10 +84,10 @@ def test_match_by_pattern_and_closest_amount():
         _c("2026-10-28", "-17.99", "NETFLIX.COM"),
         _c("2026-11-08", "-61.25", "AMERICAN EXPRESS ACH PMT"),  # minimum varies: still Amex
     ])
-    assert paid["icloud"] == (date(2026, 11, 13), D("0.99"))
-    assert paid["apple-music"] == (date(2026, 11, 14), D("12.90"))
-    assert paid["netflix"][0] == date(2026, 11, 28)                 # latest wins
-    assert paid["amex-minimum"] == (date(2026, 11, 8), D("61.25"))
+    assert paid["icloud"][:2] == (date(2026, 11, 13), D("0.99"))
+    assert paid["apple-music"] == (date(2026, 11, 14), D("12.90"), "APPLE.COM/BILL 866-712-7753")
+    assert paid["netflix"].day == date(2026, 11, 28)                # latest wins
+    assert paid["amex-minimum"][:2] == (date(2026, 11, 8), D("61.25"))
 
 
 def test_exact_amount_fallback_and_what_never_matches():
@@ -97,7 +97,7 @@ def test_exact_amount_fallback_and_what_never_matches():
         _c("2026-11-21", "120.00", "REFUND"),                       # money in: never a bill payment
         _c("2026-11-22", "-30.00", "GYM 44"),                        # inactive bill
     ])
-    assert paid == {"car-insurance": (date(2026, 11, 23), D("120.00"))}
+    assert paid == {"car-insurance": (date(2026, 11, 23), D("120.00"), "PROGRESSIVE INS 8004")}
 
 
 # ---------------------------------------------------------------- schedule and weeks
@@ -305,3 +305,16 @@ def test_varies_round_trips_through_storage(repo):  # noqa: F811
     assert repo.get_plan_settings() == s
     with pytest.raises(ValueError):
         repo.put_plan_settings(PlanSettings(payday=9))
+
+
+# ---------------------------------------------------------------- spotting a wrong match
+
+def test_amount_off_flags_a_suspicious_match():
+    bills = [Bill("Apple Music", D("12.90"), match="APPLE.COM/BILL"), Bill("iCloud", D("0.99"), match="APPLE.COM/BILL")]
+    # A $15.99 App Store subscription (say a streaming app) is closest to Apple Music: flagged.
+    paid = match_payments(bills, [_c("2026-11-30", "-15.99", "APPLE.COM/BILL")])
+    music = schedule(bills, paid, date(2026, 12, 3))[0]
+    assert music.bill.name == "Apple Music" and music.amount_off and music.last_description == "APPLE.COM/BILL"
+    ok = schedule(bills, match_payments(bills, [_c("2026-11-30", "-13.50", "APPLE.COM/BILL")]), date(2026, 12, 3))
+    assert not ok[0].amount_off                                     # within 20%: price change or tax
+    assert not schedule([Bill("Prime", D("14.99"))], {}, date(2026, 12, 3))[0].amount_off
