@@ -18,7 +18,7 @@ def is_spend(item: dict[str, Any]) -> bool:
 def shown_balance(account: dict[str, Any]) -> Decimal:
     """The balance to show and plan with. For a cash account that's the available balance when the
     bank sends one (it excludes holds). For a card that carries a balance, SimpleFIN reports what you
-    owe as a negative balance, and its "available" is credit left (Amex sends 0.00), so show the
+    owe as a negative balance, and its "available" is credit left (some issuers send 0.00), so show the
     balance owed."""
     balance = Decimal(str(account["balance"]))
     available = account.get("available_balance")

@@ -158,7 +158,7 @@ make dashboard                    # http://127.0.0.1:8501
 - **Debt payoff:** track each debt from a connected card's balance or a statement balance, with
   its APR and monthly payment. `make debts` shows payoff dates, interest left, and what extra
   payments on the highest-rate debt save; the weekly email includes it. Add one with
-  `make debt ARGS='--name Amex --apr 24.99 --payment 55.00 --account "American Express"'`.
+  `make debt ARGS='--name "Example Card" --apr 24.99 --payment 55 --account "Example Card"'`.
 - **Budgets:** in the dashboard sidebar open **Budgets**, pick *Overall* or a category, enter a
   monthly limit and **Save** (or **Remove**). Progress bars show spent vs limit and whether you're
   above the straight-line pace for the month. Budgets cover all accounts together.

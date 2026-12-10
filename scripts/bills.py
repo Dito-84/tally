@@ -5,7 +5,7 @@ Your bill list stays on your Mac: keep it in bills.local.csv (git ignores *.loca
 
 CSV columns (header row required; blank cells are fine):
     name,amount,every_months,due_day,due_date,match
-    Macy's,240,1,16,,MACYS
+    Store Card,150,1,16,,STORECARD
     Gym membership,45,2,10,,
     Rent split,200,0,,2026-12-11,
 
@@ -20,9 +20,9 @@ Usage:
         --payday: mon..sun, or varies (deposits come about weekly on no fixed day)
     python scripts/bills.py week
     python scripts/bills.py list
-    python scripts/bills.py debt --name "Macy's" --apr 12.50 --payment 240 --balance 1500.00 --as-of 2026-12-03 \
-        --match "MACYS AUTO PYMT"
-    python scripts/bills.py debt --name Amex --apr 24.99 --payment 55.00 --account "American Express"
+    python scripts/bills.py debt --name "Store Card" --apr 12.50 --payment 150 --balance 1500 --as-of 2026-12-03 \
+        --match "STORECARD AUTO PYMT"
+    python scripts/bills.py debt --name "Example Card" --apr 24.99 --payment 55 --account "Example Card"
     python scripts/bills.py debts [--extra 100]
 """
 
@@ -88,7 +88,7 @@ def main() -> int:
                     help="weekday of the deposit, or 'varies' if it moves around")
     st.add_argument("--cap", type=Decimal)
     st.add_argument("--buffer", type=Decimal)
-    st.add_argument("--goal", type=Decimal, help="savings goal, e.g. 1000 for the starter emergency fund")
+    st.add_argument("--goal", type=Decimal, help="savings goal, e.g. 1000 for a starter emergency fund")
     sub.add_parser("week", help="print this week's plan")
     sub.add_parser("list", help="print your bills with last paid and next due")
     dt = sub.add_parser("debt", help="add or update a debt to track to payoff")

@@ -102,7 +102,7 @@ def test_bank_specific_withdrawal_text_needs_a_user_rule():
 def test_store_and_amex_payments_are_debt_payments_not_spending():
     from tally.budgets import category_spend
     from tally.categorize import NON_SPENDING
-    for desc in ("STORECARD AUTO PYMT 000000000000", "CREDIT CARD PAYMENT ACH 0000"):
+    for desc in ("CAPITAL ONE MOBILE PMT 000000", "CREDIT CARD PAYMENT ACH 0000"):
         assert categorize(desc, Decimal("-240")) == ("Debt payments", "rule")
     assert "Debt payments" in CATEGORIES and "Debt payments" in NON_SPENDING
     assert category_spend([{"amount": Decimal("-240"), "category": "Debt payments"}]) == {}

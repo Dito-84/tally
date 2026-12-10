@@ -8,7 +8,7 @@ ITEMS = [
     {"merchant": "ALDI", "amount": Decimal("-60.00"), "category": "Groceries"},
     {"merchant": "PUBLIX", "amount": Decimal("5.00"), "category": "Groceries"},  # refund: not spend
     {"merchant": "SHELL", "amount": Decimal("-30.00"), "category": "Gas"},
-    {"merchant": "AMEX EPAYMENT", "amount": Decimal("-500.00"), "category": "Transfers"},
+    {"merchant": "CARD EPAYMENT", "amount": Decimal("-500.00"), "category": "Transfers"},
     {"merchant": "", "description": "POS 1234", "amount": Decimal("-3.00"), "category": "Uncategorized"},
 ]
 
@@ -42,14 +42,14 @@ def test_is_spend():
 
 
 def test_account_label():
-    assert account_label({"org_name": "Fidelity", "name": "Checking (1234)"}) == "Example Bank Checking (1234)"
+    assert account_label({"org_name": "Example Bank", "name": "Checking (1234)"}) == "Example Bank Checking (1234)"
     assert account_label({"org_name": None, "name": "Checking"}) == "Checking"
     assert account_label({"account_id": "ACT-9"}) == "ACT-9"
 
 
 def test_shown_balance_uses_available_for_cash_and_owed_for_cards():
     from tally.report import shown_balance
-    assert shown_balance({"balance": "700.00", "available_balance": "800.00"}) == Decimal("800.00")  # hold
+    assert shown_balance({"balance": "500.00", "available_balance": "450.00"}) == Decimal("450.00")  # hold
     assert shown_balance({"balance": "700.00"}) == Decimal("700.00")
     assert shown_balance({"balance": "-2047.78", "available_balance": "0.00"}) == Decimal("-2047.78")
     assert shown_balance({"balance": "-25.00", "available_balance": "-25.00"}) == Decimal("-25.00")  # overdrawn

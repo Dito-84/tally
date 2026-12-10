@@ -36,13 +36,13 @@ def test_add_months_clamps_to_month_end():
 
 
 def test_next_due_from_last_payment():
-    macys = Bill("Macy's", D(240), due_day=16)
+    macys = Bill("Store Card", D(150), due_day=16)
     d = next_due(macys, date(2026, 11, 16), date(2026, 12, 3))
     assert d.when == date(2026, 12, 16) and not d.overdue
 
 
 def test_next_due_skips_a_cycle_already_paid_early():
-    amex = Bill("Amex minimum", D("55.00"), due_day=8)
+    amex = Bill("Card minimum", D("55.00"), due_day=8)
     # Paid Nov 30 for the Dec 8 due date: next one is Jan 8.
     assert next_due(amex, date(2026, 11, 30), date(2026, 12, 3)).when == date(2027, 1, 8)
 
@@ -67,11 +67,11 @@ def test_next_due_from_due_day_or_unknown():
 # ---------------------------------------------------------------- matching charges to bills
 
 BILLS = [
-    Bill("Apple Music", D("12.90"), match="APPLE.COM/BILL"),
+    Bill("Apple Music", D("10.99"), match="APPLE.COM/BILL"),
     Bill("iCloud", D("0.99"), match="APPLE.COM/BILL"),
     Bill("Netflix", D("17.99"), match="NETFLIX"),
     Bill("Car insurance", D("120.00")),                        # no pattern: exact amount only
-    Bill("Amex minimum", D("55.00"), match="AMEX|AMERICAN EXPRESS"),
+    Bill("Card minimum", D("55.00"), match="EXAMPLE CARD"),
     Bill("Old gym", D(30), match="GYM", active=False),
 ]
 
@@ -79,35 +79,35 @@ BILLS = [
 def test_match_by_pattern_and_closest_amount():
     paid = match_payments(BILLS, [
         _c("2026-11-13", "-0.99", "APPLE.COM/BILL 866-712-7753"),
-        _c("2026-11-14", "-12.90", "APPLE.COM/BILL 866-712-7753"),
+        _c("2026-11-14", "-10.99", "APPLE.COM/BILL 866-712-7753"),
         _c("2026-11-28", "-17.99", "NETFLIX.COM"),
         _c("2026-10-28", "-17.99", "NETFLIX.COM"),
-        _c("2026-11-08", "-61.25", "AMERICAN EXPRESS ACH PMT"),  # minimum varies: still Amex
+        _c("2026-11-08", "-61.25", "EXAMPLE CARD ACH PMT"),  # minimum varies: still the card
     ])
     assert paid["icloud"][:2] == (date(2026, 11, 13), D("0.99"))
-    assert paid["apple-music"] == (date(2026, 11, 14), D("12.90"), "APPLE.COM/BILL 866-712-7753")
+    assert paid["apple-music"] == (date(2026, 11, 14), D("10.99"), "APPLE.COM/BILL 866-712-7753")
     assert paid["netflix"].day == date(2026, 11, 28)                # latest wins
-    assert paid["amex-minimum"][:2] == (date(2026, 11, 8), D("61.25"))
+    assert paid["card-minimum"][:2] == (date(2026, 11, 8), D("61.25"))
 
 
 def test_exact_amount_fallback_and_what_never_matches():
     paid = match_payments(BILLS, [
-        _c("2026-11-23", "-120.00", "PROGRESSIVE INS 8004"),
-        _c("2026-11-20", "-146.49", "SOMETHING ELSE"),
+        _c("2026-11-23", "-120.00", "AUTO INSURER 0000"),
+        _c("2026-11-20", "-119.99", "SOMETHING ELSE"),
         _c("2026-11-21", "120.00", "REFUND"),                       # money in: never a bill payment
         _c("2026-11-22", "-30.00", "GYM 44"),                        # inactive bill
     ])
-    assert paid == {"car-insurance": (date(2026, 11, 23), D("120.00"), "PROGRESSIVE INS 8004")}
+    assert paid == {"car-insurance": (date(2026, 11, 23), D("120.00"), "AUTO INSURER 0000")}
 
 
 # ---------------------------------------------------------------- schedule and weeks
 
 def test_schedule_drops_past_one_offs_and_sorts_undated_last():
-    bills = [Bill("Prime", D("14.99")), Bill("Zelle", D(250), every_months=0, due_date=date(2026, 12, 4)),
-             Bill("Zelle", D(250), every_months=0, due_date=date(2026, 12, 11)), Bill("Ins", D(120), due_day=23)]
+    bills = [Bill("Prime", D("14.99")), Bill("Rent split", D(200), every_months=0, due_date=date(2026, 12, 4)),
+             Bill("Rent split", D(200), every_months=0, due_date=date(2026, 12, 11)), Bill("Ins", D(120), due_day=23)]
     out = schedule(bills, {}, date(2026, 12, 6))
     assert [(d.bill.name, d.when) for d in out] == [
-        ("Zelle", date(2026, 12, 11)), ("Ins", date(2026, 12, 23)), ("Prime", None)]
+        ("Rent split", date(2026, 12, 11)), ("Ins", date(2026, 12, 23)), ("Prime", None)]
 
 
 def test_occurrences_never_double_count_and_owed_bills_count_today():
@@ -115,7 +115,7 @@ def test_occurrences_never_double_count_and_owed_bills_count_today():
     late = next_due(Bill("Netflix", D("17.99")), date(2026, 10, 28), today)  # expected Nov 28
     assert occurrences(late, today, today + timedelta(days=6), today) == [today]
     assert occurrences(late, today + timedelta(days=7), today + timedelta(days=13), today) == []
-    soon = next_due(Bill("Claude", D("21.99"), due_day=12), None, today)
+    soon = next_due(Bill("Cloud storage", D("19.99"), due_day=12), None, today)
     assert occurrences(soon, today, today + timedelta(days=6), today) == [date(2026, 12, 12)]
     assert occurrences(soon, today + timedelta(days=7), today + timedelta(days=13), today) == []
 
@@ -123,11 +123,11 @@ def test_occurrences_never_double_count_and_owed_bills_count_today():
 # ---------------------------------------------------------------- the plan
 
 PLAN_BILLS = [
-    Bill("Amex minimum", D("55.00"), due_day=8),
-    Bill("Cloud storage", D("21.99"), due_day=12),
-    Bill("Macy's", D(240), due_day=16),
+    Bill("Card minimum", D("55.00"), due_day=8),
+    Bill("Cloud storage", D("19.99"), due_day=12),
+    Bill("Store Card", D(150), due_day=16),
     Bill("Car insurance", D("120.00"), due_day=23),
-    Bill("Zelle", D(250), every_months=0, due_date=date(2026, 12, 11)),
+    Bill("Rent split", D(200), every_months=0, due_date=date(2026, 12, 11)),
     Bill("Prime", D("14.99")),                                   # no date yet
 ]
 SETTINGS_800 = PlanSettings(weekly_income=D(800), payday=FRI, weekly_cap=D(350))
@@ -139,32 +139,33 @@ def _plan(cash="400", settings=SETTINGS_800, bills=PLAN_BILLS, today=date(2026, 
 
 def test_plan_numbers():
     p = _plan()
-    # This week Sun Dec 6 - Sat Dec 12: one Friday deposit; Amex, Zelle, Claude due.
+    # This week Sun Dec 6 - Sat Dec 12: one Friday deposit; the card, Rent split, Cloud storage due.
     assert p.this_week.income == D(800)
-    assert [d.bill.name for _, d in p.this_week.bills] == ["Amex minimum", "Zelle", "Cloud storage"]
-    assert p.this_week.bills_total == D("344.09")
-    # Next week: Macy's $240 + $350 of spending is covered by its $800 deposit -> nothing held back.
-    assert p.next_week.bills_total == D(240) and p.reserve_next_week == 0
+    assert [d.bill.name for _, d in p.this_week.bills] == ["Card minimum", "Rent split", "Cloud storage"]
+    assert p.this_week.bills_total == D("274.99")
+    # Next week: Store Card $150 + $350 of spending is covered by its $800 deposit -> nothing held back.
+    assert p.next_week.bills_total == D(150) and p.reserve_next_week == 0
     assert p.undated_reserve == D("14.99")
-    assert p.safe_to_spend == D("690.77")      # 400 + 650 - 344.09 - 0 - 14.99
+    assert p.safe_to_spend == D("910.02")      # 400 + 800 - 274.99 - 0 - 14.99
     assert p.spend_limit == D(350)
-    # Day by day ($50/day of spending): Macy's lands two days before payday.
-    assert (p.lowest, p.lowest_day) == (D("-134.09"), date(2026, 12, 17))
-    assert "Projected balance dips to -$134.09 on Thu Dec 17." in p.warnings
+    # Day by day ($50/day of spending): the low point is Thu Dec 10, the day before Friday's deposit.
+    assert (p.lowest, p.lowest_day) == (D("95.00"), date(2026, 12, 10)) and p.warnings == []
+    low = _plan(cash="100")
+    assert "Projected balance dips to -$205.00 on Thu Dec 10." in low.warnings
 
 
 def test_plan_holds_back_for_a_short_next_week():
     p = _plan(cash="100", settings=PlanSettings(weekly_income=D(300), payday=FRI, weekly_cap=D(350)))
-    # Next week: 240 + 350 - 300 = 290 held back. Safe = 100 + 300 - 344.09 - 290 - 14.99 < 0.
-    assert p.reserve_next_week == D(290)
-    assert p.safe_to_spend == D("-249.23") and p.spend_limit == 0
+    # Next week: 150 + 350 - 300 = 200 held back. Safe = 100 + 300 - 274.99 - 200 - 14.99 < 0.
+    assert p.reserve_next_week == D(200)
+    assert p.safe_to_spend == D("-89.98") and p.spend_limit == 0
     assert any("below your $350.00 cap" in w for w in p.warnings)
 
 
 def test_format_plan_is_readable_and_has_no_account_numbers():
     subject, body = format_plan(_plan())
     assert subject == "Tally: week plan Dec 06-Dec 12, spend up to $350.00"
-    assert "Sun Dec 06 - Sat Dec 12" in body and "Amex minimum" in body and "Held for undated bills" in body
+    assert "Sun Dec 06 - Sat Dec 12" in body and "Card minimum" in body and "Held for undated bills" in body
     assert "Prime: set a due day" in body and "Next week (Dec 13-Dec 19)" in body
 
 
@@ -178,11 +179,11 @@ def test_plan_account_prefers_the_chosen_then_checking():
 # ---------------------------------------------------------------- storage + Sunday email (moto)
 
 def test_bill_and_settings_crud(repo):  # noqa: F811
-    repo.put_bill(Bill("Macy's", D(240), due_day=16, match="MACYS"))
-    repo.put_bill(Bill("Zelle", D(250), every_months=0, due_date=date(2026, 12, 11)))
-    repo.put_bill(Bill("Zelle", D(250), every_months=0, due_date=date(2026, 12, 18)))  # distinct key
-    assert [b.key for b in repo.list_bills()] == ["macy-s", "zelle-2026-12-11", "zelle-2026-12-18"]
-    repo.delete_bill("zelle-2026-12-11")
+    repo.put_bill(Bill("Store Card", D(150), due_day=16, match="STORECARD"))
+    repo.put_bill(Bill("Rent split", D(200), every_months=0, due_date=date(2026, 12, 11)))
+    repo.put_bill(Bill("Rent split", D(200), every_months=0, due_date=date(2026, 12, 18)))  # distinct key
+    assert [b.key for b in repo.list_bills()] == ["rent-split-2026-12-11", "rent-split-2026-12-18", "store-card"]
+    repo.delete_bill("rent-split-2026-12-11")
     assert len(repo.list_bills()) == 2
     with pytest.raises(ValueError):
         repo.put_bill(Bill("Bad", D(0)))
@@ -237,10 +238,11 @@ def test_csv_import_parses_and_reports_bad_lines():
     cli = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(cli)
     rows = ["name,amount,every_months,due_day,due_date,match",
-            "Macy's,$240,1,16,,MACYS", "Gym membership,45,2,10,,", "Rent split,200,0,,2026-12-11,", "Prime,14.99,,,,PRIME"]
+            "Store Card,$150,1,16,,STORECARD", "Gym membership,45,2,10,,", "Rent split,200,0,,2026-12-11,",
+            "Prime,14.99,,,,PRIME"]
     bills = cli.parse_rows(rows)
     assert [(b.name, b.amount, b.every_months, b.due_day) for b in bills] == [
-        ("Macy's", D(240), 1, 16), ("Gym membership", D(45), 2, 10), ("Zelle", D(250), 0, None),
+        ("Store Card", D(150), 1, 16), ("Gym membership", D(45), 2, 10), ("Rent split", D(200), 0, None),
         ("Prime", D("14.99"), 1, None)]
     assert bills[2].due_date == date(2026, 12, 11)
     with pytest.raises(ValueError, match="line 2"):
@@ -279,8 +281,8 @@ def test_varying_payday_plans_bills_before_the_deposit_from_cash():
     s = PlanSettings(weekly_income=D(800), payday=VARIES, weekly_cap=D(350))
     p = plan_week(date(2026, 12, 6), D(400), schedule(PLAN_BILLS, {}, date(2026, 12, 6)), s)
     # Same totals as a Friday payday, but the deposit is assumed on Sat Dec 12, after
-    # Amex (8th) and the Zelle (11th), so the low point comes earlier in the week.
-    assert p.this_week.income == D(800) and p.safe_to_spend == D("690.77")
+    # the card (8th) and the rent split (11th), so the low point comes earlier in the week.
+    assert p.this_week.income == D(800) and p.safe_to_spend == D("910.02")
     assert p.deposits[0] == date(2026, 12, 12)
     _, body = format_plan(p)
     assert "payday varies; planned as if it lands Sat Dec 12" in body
@@ -289,13 +291,13 @@ def test_varying_payday_plans_bills_before_the_deposit_from_cash():
 def test_last_deposit_ignores_transfers_small_credits_and_other_accounts():
     from tally.planning import last_deposit
     items = [
-        {"account_id": "BOT", "local_date": "2026-11-27", "amount": "700", "category": "Income"},
-        {"account_id": "BOT", "local_date": "2026-12-01", "amount": "300", "category": "Transfers"},
-        {"account_id": "BOT", "local_date": "2026-12-02", "amount": "12.50", "category": "Income"},
+        {"account_id": "BANK", "local_date": "2026-11-27", "amount": "700", "category": "Income"},
+        {"account_id": "BANK", "local_date": "2026-12-01", "amount": "300", "category": "Transfers"},
+        {"account_id": "BANK", "local_date": "2026-12-02", "amount": "12.50", "category": "Income"},
         {"account_id": "FID", "local_date": "2026-12-02", "amount": "900", "category": "Income"},
     ]
-    assert last_deposit(items, "BOT", D(800), date(2026, 12, 3)) == date(2026, 11, 27)
-    assert last_deposit(items, "BOT", D(0), date(2026, 12, 3)) is None
+    assert last_deposit(items, "BANK", D(800), date(2026, 12, 3)) == date(2026, 11, 27)
+    assert last_deposit(items, "BANK", D(0), date(2026, 12, 3)) is None
 
 
 def test_varies_round_trips_through_storage(repo):  # noqa: F811
@@ -310,12 +312,12 @@ def test_varies_round_trips_through_storage(repo):  # noqa: F811
 # ---------------------------------------------------------------- spotting a wrong match
 
 def test_amount_off_flags_a_suspicious_match():
-    bills = [Bill("Apple Music", D("12.90"), match="APPLE.COM/BILL"), Bill("iCloud", D("0.99"), match="APPLE.COM/BILL")]
-    # A $15.99 App Store subscription (say a streaming app) is closest to Apple Music: flagged.
-    paid = match_payments(bills, [_c("2026-11-30", "-15.99", "APPLE.COM/BILL")])
+    bills = [Bill("Apple Music", D("10.99"), match="APPLE.COM/BILL"), Bill("iCloud", D("0.99"), match="APPLE.COM/BILL")]
+    # A $16.49 App Store subscription (some other app) is closest to Apple Music: flagged.
+    paid = match_payments(bills, [_c("2026-11-30", "-16.49", "APPLE.COM/BILL")])
     music = schedule(bills, paid, date(2026, 12, 3))[0]
     assert music.bill.name == "Apple Music" and music.amount_off and music.last_description == "APPLE.COM/BILL"
-    ok = schedule(bills, match_payments(bills, [_c("2026-11-30", "-13.50", "APPLE.COM/BILL")]), date(2026, 12, 3))
+    ok = schedule(bills, match_payments(bills, [_c("2026-11-30", "-12.50", "APPLE.COM/BILL")]), date(2026, 12, 3))
     assert not ok[0].amount_off                                     # within 20%: price change or tax
     assert not schedule([Bill("Prime", D("14.99"))], {}, date(2026, 12, 3))[0].amount_off
 
@@ -325,25 +327,25 @@ def test_amount_off_flags_a_suspicious_match():
 def test_safe_to_move_uses_only_money_already_on_hand():
     assert _plan().safe_to_move == 0                     # $400 cash is all spoken for
     rich = _plan(cash="2000")
-    # safe 2,290.77 - this week's $350 cap - the $800 deposit not yet received.
-    assert rich.safe_to_spend == D("2290.77") and rich.safe_to_move == D("1290.77")
+    # safe 2,510.02 - this week's $350 cap - the $800 deposit not yet received.
+    assert rich.safe_to_spend == D("2510.02") and rich.safe_to_move == D("1360.02")
     assert _plan(cash="2000", settings=PlanSettings(weekly_income=D(800), payday=FRI)).safe_to_move == 0  # no cap
 
 
 def test_buffer_is_kept_out_of_safe_to_move():
     s = PlanSettings(weekly_income=D(800), payday=FRI, weekly_cap=D(350), buffer=D(150))
-    assert _plan(cash="2000", settings=s).safe_to_move == D("1140.77")
+    assert _plan(cash="2000", settings=s).safe_to_move == D("1210.02")
 
 
 def test_savings_progress_line_and_subject():
     p = _plan(cash="2000", settings=PlanSettings(weekly_income=D(800), payday=FRI, weekly_cap=D(350),
                                                  savings_goal=D(1000)))
     p.savings_balance, p.savings_name = D("250.00"), "Emergency Fund"
-    assert p.savings_line == "Emergency Fund: $250.00 of $1,657.00 (25%), $1,242.75 to go"
+    assert p.savings_line == "Emergency Fund: $250.00 of $1,000.00 (25%), $750.00 to go"
     subject, body = format_plan(p)
-    assert subject.endswith("move $1,290.77 to savings") and "Move to savings:        $1,290.77" in body
+    assert subject.endswith("move $1,360.02 to savings") and "Move to savings:        $1,360.02" in body
     p.savings_balance = D(1700)
-    assert "goal of $1,657.00 reached" in p.savings_line and "Amex" in p.savings_line
+    assert "goal of $1,000.00 reached" in p.savings_line and "highest-rate debt" in p.savings_line
 
 
 def test_savings_account_found_by_name():
@@ -355,7 +357,7 @@ def test_savings_account_found_by_name():
     assert savings_account(accts[:2], None) is None
 
 
-def test_moves_to_fidelity_are_transfers_not_spending():
+def test_moves_to_brokerage_are_transfers_not_spending():
     from tally.categorize import categorize
     for desc, amount in [("FID BKG SVC LLC MONEYLINE", "-200"), ("Electronic Funds Transfer Received", "200"),
                          ("TRANSFERRED FROM VS X12-345678", "200")]:
@@ -371,7 +373,7 @@ def test_savings_settings_round_trip(repo):  # noqa: F811
 
 # ---------------------------------------------------------------- transactions lagging the balance
 
-def _lag_plan(balance_as_of, txns_through, last_deposit, income="650"):
+def _lag_plan(balance_as_of, txns_through, last_deposit, income="800"):
     from tally.bills import VARIES
     s = PlanSettings(weekly_income=D(income), payday=VARIES, weekly_cap=D(310))
     today = date(2026, 12, 4)
