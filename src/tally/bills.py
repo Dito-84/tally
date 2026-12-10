@@ -228,7 +228,7 @@ class WeekPlan:
             return None
         if bal >= g:
             return (f"{self.savings_name or 'Savings'}: {_money(bal)}, starter goal of {_money(g)} reached. "
-                    "Next: send the weekly surplus to Amex as extra payments.")
+                    "Next: send the weekly surplus to your highest-rate debt as extra payments.")
         pct = (bal / g * 100).quantize(Decimal(1), ROUND_HALF_UP)
         return f"{self.savings_name or 'Savings'}: {_money(bal)} of {_money(g)} ({pct}%), {_money(g - bal)} to go"
 

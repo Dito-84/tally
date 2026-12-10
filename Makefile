@@ -73,5 +73,5 @@ plan-settings:      ## e.g. make plan-settings ARGS="--income 800 --payday varie
 debts:              ## debt balances, payoff dates, and what extra payments save (ARGS="--extra 150")
 	$(BILLS) debts $(ARGS)
 
-debt:               ## add/update a debt, e.g. make debt ARGS='--name Amex --apr 24.99 --payment 55.00 --account "American Express"'
+debt:               ## add/update a debt, e.g. make debt ARGS='--name \"Example Card\" --apr 24.99 --payment 55 --account \"Example Card\"'
 	$(BILLS) debt $(ARGS)

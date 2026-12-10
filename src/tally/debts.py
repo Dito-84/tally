@@ -1,6 +1,6 @@
 """Debt payoff: balances, interest, payoff dates, and what extra payments save. Pure functions.
 
-A debt's balance comes from a connected account (the card's own balance, e.g. Amex) or from a
+A debt's balance comes from a connected account (the card's own balance) or from a
 balance you enter from a statement (e.g. a closed store card). For an entered balance, payments
 Tally sees after the statement date are taken off and interest is added, so the estimate stays
 close until you enter the next statement.
