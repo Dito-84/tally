@@ -73,7 +73,7 @@ _STOPWORDS = {"THE", "INC", "LLC", "CO", "COM", "WWW", "STORE", "PURCHASE"}
 def normalize_merchant(description: str) -> str:
     """Collapse a raw bank description to a stable merchant key.
 
-    "WAL-MART #1482 TAMPA FL" -> "WAL MART"; "NETFLIX.COM 866-579-7172" -> "NETFLIX".
+    "WAL-MART #1234 ANYTOWN" -> "WAL MART"; "NETFLIX.COM 866-579-7172" -> "NETFLIX".
     Heuristic by design: first two meaningful tokens with no digits.
     """
     text = description.upper().strip()

@@ -11,9 +11,9 @@ def test_parse_v2_account_set():
     accounts, txns, errors = parse_account_set(account_set())
     assert errors == []
     assert accounts[0].org_name == "Example Bank"
-    assert accounts[0].balance == Decimal("232.62")
+    assert accounts[0].balance == Decimal("500.00")
     assert [t.txn_id for t in txns] == ["T1", "T2", "T3"]
-    assert txns[0].amount == Decimal("-17.38")  # Decimal, never float
+    assert txns[0].amount == Decimal("-18.25")  # Decimal, never float
     assert txns[1].pending is True and txns[1].posted_ts == 0
 
 
@@ -32,7 +32,7 @@ def test_parse_v1_deprecated_errors_strings():
 
 
 @pytest.mark.parametrize("raw,expected", [
-    ("WAL-MART #1482 TAMPA FL", "WAL MART"),
+    ("WAL-MART #1234 ANYTOWN", "WAL MART"),
     ("NETFLIX.COM 866-579-7172 CA", "NETFLIX"),
     ("SQ *BLUE BOTTLE COFFEE", "BLUE BOTTLE"),
     ("POS PURCHASE SHELL OIL 57444", "SHELL OIL"),

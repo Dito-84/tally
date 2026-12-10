@@ -1,6 +1,6 @@
 """Debt payoff: balances, interest, payoff dates, and what extra payments save. Pure functions.
 
-A debt's balance comes from a connected account (the card's own balance, e.g. Amex) or from a
+A debt's balance comes from a connected account (the card's own balance) or from a
 balance you enter from a statement (e.g. a closed store card). For an entered balance, payments
 Tally sees after the statement date are taken off and interest is added, so the estimate stays
 close until you enter the next statement.
@@ -22,7 +22,7 @@ MAX_MONTHS = 600  # 50 years: beyond this, call it "never"
 @dataclass(frozen=True)
 class Debt:
     name: str
-    apr: Decimal                       # percent, e.g. 28.74
+    apr: Decimal                       # percent, e.g. 24.99
     payment: Decimal                   # what you plan to pay each month
     balance: Decimal | None = None     # entered from a statement (owed, positive)
     balance_date: date | None = None

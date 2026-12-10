@@ -35,7 +35,7 @@ def seeded(monkeypatch):
         now = datetime.now(UTC)
         ts = int(now.timestamp()) - 60
         txns = [
-            {"id": "A", "posted": ts, "amount": "-17.38", "description": "WAL-MART #1482"},
+            {"id": "A", "posted": ts, "amount": "-18.25", "description": "WAL-MART #1234"},
             {"id": "B", "posted": ts, "amount": "-6.50", "description": "STARBUCKS STORE 123"},
             {"id": "C", "posted": ts, "amount": "-3.00", "description": "POS 99 MYSTERY"},
         ]
@@ -44,7 +44,7 @@ def seeded(monkeypatch):
             **payload["accounts"][0], "id": "ACT-2", "name": "Spending", "balance": "500.00",
             "transactions": [{"id": "S1", "posted": ts, "amount": "-42.00", "description": "SHELL OIL 123"}],
         })
-        # Amex as SimpleFIN sends it: owed as a negative balance, "available" 0.00.
+        # A card as SimpleFIN sends it: owed as a negative balance, "available" 0.00.
         payload["accounts"].append({
             **payload["accounts"][0], "id": "ACT-3", "name": "Cash Magnet Card", "balance": "-2047.78",
             "available-balance": "0.00", "transactions": [],
@@ -101,7 +101,7 @@ def test_set_and_remove_a_budget_from_the_sidebar(seeded):
     assert not at.exception, at.exception
     assert any(h.value == "Budgets" for h in at.subheader)
     bars = at.get("progress")
-    assert len(bars) == 1 and "Groceries" in bars[0].proto.text and "(87%)" in bars[0].proto.text
+    assert len(bars) == 1 and "Groceries" in bars[0].proto.text and "(91%)" in bars[0].proto.text
 
     at.button(key="budget_remove").click().run()
     assert not at.get("progress")
@@ -112,7 +112,7 @@ def test_bills_and_plan_settings_drive_the_this_week_panel(seeded):
     at.run()
     assert not any(h.value.startswith("This week") for h in at.subheader)
 
-    at.number_input(key="plan_income").set_value(650.0).run()
+    at.number_input(key="plan_income").set_value(800.0).run()
     at.number_input(key="plan_cap").set_value(350.0).run()
     at.selectbox(key="plan_payday").set_value("Varies").run()
     at.button(key="plan_save").click().run()
@@ -137,7 +137,8 @@ def test_reapply_rules_still_works_with_a_debt_and_its_what_if_on_screen(seeded)
     from tally.debts import Debt
     from tally.repository import Repository
     repo = Repository(boto3.resource("dynamodb", region_name="us-east-1").Table("tally"))
-    repo.put_debt(Debt("Macys", Decimal("9.90"), Decimal(240), Decimal("2028.06"), None, match="MACYS AUTO PYMT"))
+    repo.put_debt(Debt("StoreCard", Decimal("12.50"), Decimal(150), Decimal("1500.00"), None,
+                       match="STORECARD AUTO PYMT"))
     at = AppTest.from_file(APP, default_timeout=30)
     at.run()
     assert not at.exception, at.exception

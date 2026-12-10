@@ -54,7 +54,7 @@ DEFAULT_RULES: tuple[Rule, ...] = tuple(
     + _r(15, "Transfers", "PAYMENT THANK YOU", "AUTOPAY", "AUTOMATIC PAYMENT", "CARD PAYMENT",
          "ONLINE PAYMENT", "PAYMENT - THANK YOU")
     + _r(20, "Transfers", "ZELLE", "VENMO", "CASH APP", "ONLINE TRANSFER", "TRANSFER TO", "TRANSFER FROM",
-         # Moves between your own bank and Fidelity accounts (savings sweeps), on either side
+         # Moves between your own bank and brokerage accounts (savings sweeps), on either side
          "FID BKG SVC", "MONEYLINE", "ELECTRONIC FUNDS TRANSFER", "TRANSFERRED FROM", "TRANSFERRED TO")
     + _r(30, "Groceries", "PUBLIX", "ALDI", "WINN-DIXIE", "WHOLE FOODS", "TRADER JOE", "SPROUTS",
          "WAL-MART", "WALMART", "WM SUPERCENTER", "TARGET", "COSTCO", "SAMS CLUB")

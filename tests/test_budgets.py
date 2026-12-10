@@ -101,22 +101,22 @@ def _budget_mails(outbox):
 
 
 def test_category_budget_emails_once_at_80_then_once_over(repo):  # noqa: F811
-    # Fixture spending this month: WAL-MART $17.38 (Groceries) and STARBUCKS $6.50 (Dining).
+    # Fixture spending this month: WAL-MART $18.25 (Groceries) and STARBUCKS $6.50 (Dining).
     outbox = Outbox()
     svc = _svc(repo, outbox)
-    repo.put_budget("Groceries", Decimal("20"))           # 87%
+    repo.put_budget("Groceries", Decimal("20"))           # 91%
     svc.run(NOW)
     svc.run(NOW + timedelta(hours=1))
     mails = _budget_mails(outbox)
     assert len(mails) == 1 and "budget at 80%" in mails[0][0]
-    assert "Groceries: $17.38 of $20.00 (87%, $2.62 left)" in mails[0][1]
+    assert "Groceries: $18.25 of $20.00 (91%, $1.75 left)" in mails[0][1]
 
     repo.put_budget("Groceries", Decimal("15"))           # now over
     svc.run(NOW + timedelta(hours=2))
     svc.run(NOW + timedelta(hours=3))
     mails = _budget_mails(outbox)
     assert len(mails) == 2 and "over budget" in mails[1][0]
-    assert "Groceries: $17.38 of $15.00 ($2.38 over)" in mails[1][1]
+    assert "Groceries: $18.25 of $15.00 ($3.25 over)" in mails[1][1]
 
 
 def test_jumping_straight_over_sends_only_the_over_email(repo):  # noqa: F811
@@ -132,7 +132,7 @@ def test_jumping_straight_over_sends_only_the_over_email(repo):  # noqa: F811
 def test_dashboard_overall_budget_overrides_deploy_parameter(repo):  # noqa: F811
     outbox = Outbox()
     settings = SETTINGS.__class__(**{**SETTINGS.__dict__, "monthly_budget": Decimal("10")})
-    repo.put_budget(OVERALL, Decimal("1000"))              # $23.88 spent: nowhere near
+    repo.put_budget(OVERALL, Decimal("1000"))              # $24.75 spent: nowhere near
     _svc(repo, outbox, settings=settings).run(NOW)
     assert _budget_mails(outbox) == []
 

@@ -7,7 +7,7 @@ NOW_TS = int(NOW.timestamp())
 DAY = 86_400
 
 
-def account_set(transactions=None, errlist=None, balance="232.62"):
+def account_set(transactions=None, errlist=None, balance="500.00"):
     return {
         "errlist": errlist or [],
         "connections": [{"conn_id": "CON-1", "name": "Example Bank", "org_id": "ORG-1", "sfin_url": "https://x"}],
@@ -20,8 +20,8 @@ def account_set(transactions=None, errlist=None, balance="232.62"):
                 "balance": balance,
                 "balance-date": NOW_TS,
                 "transactions": transactions if transactions is not None else [
-                    {"id": "T1", "posted": NOW_TS - 3600, "amount": "-17.38",
-                     "description": "WAL-MART #1482 TAMPA FL"},
+                    {"id": "T1", "posted": NOW_TS - 3600, "amount": "-18.25",
+                     "description": "WAL-MART #1234 ANYTOWN"},
                     {"id": "T2", "posted": 0, "transacted_at": NOW_TS - 600, "amount": "-6.50",
                      "description": "STARBUCKS STORE 123", "pending": True},
                     {"id": "T3", "posted": NOW_TS - 2 * DAY, "amount": "1200.00",

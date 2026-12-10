@@ -189,7 +189,7 @@ with st.sidebar.expander("Debts"):
         ddate = st.date_input("Statement date", value=(dc.balance_date if dc and dc.balance_date else today),
                               key=f"debt_date_{dk}")
         dmatch = st.text_input("Your payments' bank text (to count them)", value=dc.match if dc else "",
-                               key=f"debt_match_{dk}", help="e.g. MACYS AUTO PYMT")
+                               key=f"debt_match_{dk}", help="e.g. STORECARD AUTO PYMT")
     d1, d2 = st.columns(2)
     if d1.button("Save", key="debt_save", use_container_width=True):
         if not dname.strip() or dpay <= 0 or (dacct is None and dbal <= 0):

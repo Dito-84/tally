@@ -147,18 +147,18 @@ make dashboard                    # http://127.0.0.1:8501
   dashboard's *This week* panel, and `make week` prints it any time.
   ```bash
   make bills-import                 # loads bills.local.csv (git-ignored; format in scripts/bills.py)
-  make plan-settings ARGS="--income 650 --payday varies --cap 350"   # or --payday fri
+  make plan-settings ARGS="--income 800 --payday varies --cap 350"   # or --payday fri
   make week                         # this week's plan
   make bills                        # every bill: next due, last paid
   ```
   Bills and settings can also be added or edited in the dashboard sidebar.
   The plan also says how much is **safe to move to savings** (money on hand beyond bills, a
   buffer, next week and this week's spending) and tracks a savings goal:
-  `make plan-settings ARGS="--buffer 150 --goal 1657"`. Tally never moves money; you do.
+  `make plan-settings ARGS="--buffer 150 --goal 1000"`. Tally never moves money; you do.
 - **Debt payoff:** track each debt from a connected card's balance or a statement balance, with
   its APR and monthly payment. `make debts` shows payoff dates, interest left, and what extra
   payments on the highest-rate debt save; the weekly email includes it. Add one with
-  `make debt ARGS='--name Amex --apr 28.74 --payment 72.10 --account "American Express"'`.
+  `make debt ARGS='--name "Example Card" --apr 24.99 --payment 55 --account "Example Card"'`.
 - **Budgets:** in the dashboard sidebar open **Budgets**, pick *Overall* or a category, enter a
   monthly limit and **Save** (or **Remove**). Progress bars show spent vs limit and whether you're
   above the straight-line pace for the month. Budgets cover all accounts together.

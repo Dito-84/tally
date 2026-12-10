@@ -177,7 +177,7 @@ is withdrawn: Tally can't see what cash buys, and treating it as a transfer woul
 look lower than it is. Built-in rules cover common ATM wording; bank-specific wording (e.g. a
 bare "WITHDRAWAL") is left to a user rule, because it's too broad to guess. ATM fees stay Fees.
 
-**Debt payments (2026-12-03).** Payments sent from the bank to a card or store card (Amex, Macy's)
+**Debt payments (2026-12-03).** Payments sent from the bank to a credit card or store card
 are **Debt payments**: shown as "Debt paid" in the dashboard but not spending, so they never
 count in Spent, budgets or the weekly cap. A budget is a limit, and paying extra on debt is the
 goal, not an overrun; the minimums are planned through Bills. The card's own record of the same
@@ -223,7 +223,7 @@ payment stays a Transfer, so nothing is counted twice when a card is connected.
 - **Matching:** a charge belongs to a bill whose text pattern is in its description (`A\|B` for
   several); when several match (Apple Music and iCloud both bill as `APPLE.COM/BILL`) the
   closest amount wins. A bill with no pattern matches its exact amount only, so a varying bill
-  (the Amex minimum) needs a pattern. One-offs (a planned Zelle) use their date.
+  (a card minimum) needs a pattern. One-offs (a planned one-time transfer) use their date.
 - **Next due** = last payment + the bill's interval, on its due day if set; a payment made early
   counts for that cycle. A bill more than 3 days past due with no payment seen is flagged, and so
   is a match more than 20% off the bill's amount (likely the wrong charge). `make bills` and the
@@ -241,20 +241,20 @@ payment stays a Transfer, so nothing is counted twice when a card is connected.
   none has been seen: bills due before it must be covered by cash on hand.
 - **Transactions lag the balance (2026-12-04):** banks report a new balance before the day's
   transactions post (seen live: balance from Dec 3 including the paycheck, transactions only
-  through Dec 2, because Bank of Tampa sends no pending items). For about a day a paycheck can be
+  through Dec 2, because some banks send no pending items). For about a day a paycheck can be
   in Cash now and still planned as coming. Tally can't tell for sure, so it warns instead of
   guessing: when the balance date is newer than the newest transaction in the bills account and
   a paycheck was due by then (at least 4 days after the last one seen), the plan says Spend up to
   may be too high by up to one week's deposit.
 - **Which balance (2026-12-04):** cash accounts use the available balance when the bank sends one
   (it excludes holds); a card that carries a balance uses its balance owed, because SimpleFIN's
-  "available" for a card is credit left (Amex sends 0.00, which first showed the card at $0.00).
+  "available" for a card is credit left (some issuers send 0.00, which first showed a card at $0.00).
 - **Savings sweep (2026-12-03):** *safe to move* = safe to spend − this week's cap − deposits
   not yet received, so only money already in the bills account that no bill, buffer, next week
   or this week's spending needs. The plan shows it with progress toward a savings goal (the
   starter emergency fund, in an account named Emergency/Savings or one chosen in settings);
-  once the goal is reached it points the surplus at Amex. Tally only reports the amount: the
-  user makes the transfer (moving money stays out of scope). Bank↔Fidelity transfer wording
+  once the goal is reached it points the surplus at the highest-rate debt. Tally only reports the amount: the
+  user makes the transfer (moving money stays out of scope). Bank↔brokerage transfer wording
   is categorized as Transfers so a sweep never counts as spending.
 - **Debt payoff (2026-12-03):** each debt has an APR and a planned monthly payment. Its balance
   comes from a connected card (SimpleFIN reports owed as negative) or from a statement balance;
@@ -346,8 +346,8 @@ account-level.
 2. **v1.1 (done):** ~~budget by category~~ (ADR-12); ~~bills, weekly plan, savings sweep / emergency-fund goal,
    debt-payoff tracking~~ (ADR-13).
 3. **v1.2 — January 2027:**
-   - **Spending-account setting:** let the weekly plan read "cash now" from a chosen account (e.g. a Fidelity
-     cash management account) while bills still come out of checking. Needed before spending money moves to Fidelity.
+   - **Spending-account setting:** let the weekly plan read "cash now" from a chosen account (e.g. a brokerage
+     cash management account) while bills still come out of checking. Needed before spending money moves there.
    - **Month-in-review email** on the 1st: spending by category vs. last month, budgets hit, debt paid, emergency-fund
      progress. Reuses the once-per-period marker pattern from the Sunday plan email.
 4. **v1.3 — February 2027:**
@@ -361,7 +361,7 @@ account-level.
    - **Gold layer:** scheduled DynamoDB-to-S3 export, Glue catalog, Athena queries (net worth history is its first table).
 7. **Later / small:** price-increase alerts (turn the bills "AMOUNT DIFFERS" check into an email); rollover budgets;
    category groups (Essentials / Lifestyle / Debt / Savings); expected-refund tracking with a 14-day alert;
-   manual accounts beyond Macy's (cash, anything SimpleFIN can't connect); year-end personal spending summary.
+   more manual accounts (cash, anything SimpleFIN can't connect); year-end personal spending summary.
 
 **Deliberately not building** (compared with Rocket Money / Monarch):
 
@@ -371,4 +371,4 @@ account-level.
 | Automatic transfers to savings | Would need permission to move money; Tally stays read-only (ADR-13 "safe to move" is advice, you do the transfer) |
 | Credit score | Needs credit-bureau data and agreements |
 | Shared / couples accounts | Multi-user auth and data separation for a single-user tool |
-| Detailed investment tracking | Investment account deliberately not connected; Fidelity already does this |
+| Detailed investment tracking | Investment accounts deliberately not connected; the brokerage already does this |

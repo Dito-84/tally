@@ -10,7 +10,7 @@ from tally.recurring import Charge, detect_recurring
 
 
 @pytest.mark.parametrize("desc,expected", [
-    ("WAL-MART #1482 TAMPA FL", "Groceries"),
+    ("WAL-MART #1234 ANYTOWN", "Groceries"),
     ("UBER EATS PENDING", "Dining"),       # specific rule beats generic "UBER"
     ("UBER *TRIP HELP.UBER.COM", "Transport"),
     ("NETFLIX.COM 866-579-7172", "Subscriptions"),
@@ -27,7 +27,7 @@ def test_positive_unknown_amount_is_income():
 
 def test_user_rules_win_over_defaults():
     rules = [Rule("WAL-MART", "Household", 50)]
-    assert categorize("WAL-MART #1482", Decimal("-5"), rules) == ("Household", "rule")
+    assert categorize("WAL-MART #1234", Decimal("-5"), rules) == ("Household", "rule")
 
 
 def test_categories_are_personal_only():
@@ -64,11 +64,11 @@ def test_deposits_never_recurring_charges():
 
 def test_month_spend_excludes_transfers_and_income():
     items = [
-        {"amount": Decimal("-17.38"), "category": "Groceries"},
+        {"amount": Decimal("-18.25"), "category": "Groceries"},
         {"amount": Decimal("-500"), "category": "Transfers"},
         {"amount": Decimal("1200"), "category": "Income"},
     ]
-    assert month_spend(items) == Decimal("17.38")
+    assert month_spend(items) == Decimal("18.25")
 
 
 def test_digest_none_when_quiet_and_flags_when_not():
@@ -94,15 +94,15 @@ def test_atm_cash_is_spending_and_atm_fees_stay_fees():
 
 
 def test_bank_specific_withdrawal_text_needs_a_user_rule():
-    desc = "XX6304 WITHDRAWAL 7540 W HILLSBOROUG TAMPA FL PD3299 00000670"
+    desc = "XX0000 WITHDRAWAL 100 MAIN ST ANYTOWN ST PD0000 00000000"
     assert categorize(desc, Decimal("-80")) == ("Uncategorized", "default")  # no built-in guess
-    assert categorize(desc, Decimal("-80"), [Rule("XX6304 WITHDRAWAL", "Cash", 50)]) == ("Cash", "rule")
+    assert categorize(desc, Decimal("-80"), [Rule("XX0000 WITHDRAWAL", "Cash", 50)]) == ("Cash", "rule")
 
 
 def test_store_and_amex_payments_are_debt_payments_not_spending():
     from tally.budgets import category_spend
     from tally.categorize import NON_SPENDING
-    for desc in ("MACYS AUTO PYMT 722146933001393", "AMEX EPAYMENT ACH PMT M4764"):
+    for desc in ("CAPITAL ONE MOBILE PMT 000000", "CREDIT CARD PAYMENT ACH 0000"):
         assert categorize(desc, Decimal("-240")) == ("Debt payments", "rule")
     assert "Debt payments" in CATEGORIES and "Debt payments" in NON_SPENDING
     assert category_spend([{"amount": Decimal("-240"), "category": "Debt payments"}]) == {}

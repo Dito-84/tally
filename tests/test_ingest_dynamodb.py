@@ -82,7 +82,7 @@ def test_first_run_backfills_stores_and_alerts_low_balance(repo):
 
     items = {i["txn_id"]: i for i in repo.query_month("2026-11")}
     assert items["T1"]["category"] == "Groceries" and items["T1"]["merchant"] == "WAL MART"
-    assert items["T1"]["amount"] == Decimal("-17.38")
+    assert items["T1"]["amount"] == Decimal("-18.25")
     assert items["T3"]["category"] == "Income"
     assert repo.get_sync_state().last_success_ts == NOW_TS
     assert [a["balance"] for a in repo.list_accounts()] == [Decimal("42.10")]
@@ -113,7 +113,7 @@ def test_second_run_uses_overlap_window(repo):
 def test_pending_that_posts_under_new_id_is_replaced(repo):
     first = account_set()
     posted = account_set(transactions=[
-        {"id": "T1", "posted": NOW_TS - 3600, "amount": "-17.38", "description": "WAL-MART #1482"},
+        {"id": "T1", "posted": NOW_TS - 3600, "amount": "-18.25", "description": "WAL-MART #1234"},
         {"id": "T2-POSTED", "posted": NOW_TS, "amount": "-6.50", "description": "STARBUCKS STORE 123"},
         {"id": "T3", "posted": NOW_TS - 2 * DAY, "amount": "1200.00", "description": "ACME CORP PAYROLL"},
     ])
