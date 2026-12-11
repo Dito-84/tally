@@ -18,7 +18,7 @@ options considered and why the chosen one wins for *this* workload.
 | F2 | Store every transaction exactly once, even across re-runs and pending → posted transitions |
 | F3 | Auto-categorize with rules; manual corrections are never overwritten by later syncs |
 | F4 | Detect recurring charges (subscriptions, bills) and flag *new* ones |
-| F5 | Alert on: sync failure, large transactions, budgets at 80% and over (overall and per category), low balance, new recurring charges |
+| F5 | Alert on: sync failure, large transactions, budgets at 80% and over (overall and per category), low balance (when a cash account drops under the threshold, then only when its balance changes), new recurring charges |
 | F6 | Show month-to-date spend by category, transactions, balances, and recurring charges |
 | F7 | Track bills and their due dates, and plan each week: what's safe to spend while every bill stays covered (Sunday email, dashboard, `make week`) |
 

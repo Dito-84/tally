@@ -23,6 +23,8 @@ class DigestInput:
     new_recurring: list[RecurringCharge] = field(default_factory=list)
     errors: list[ProviderError] = field(default_factory=list)
     budget_alerts: list[BudgetAlert] = field(default_factory=list)  # only ones not yet sent this month
+    # Low cash accounts to report. None = report every low account (no de-duplication).
+    low_balance_accounts: list[Account] | None = None
 
 
 def month_spend(items: list[dict]) -> Decimal:
@@ -51,6 +53,17 @@ def is_cash_account(a: Account) -> bool:
 def _money(value: Decimal) -> str:
     sign = "-" if value < 0 else ""
     return f"{sign}${abs(value):,.2f}"
+
+
+def low_balance_accounts(accounts: list[Account], threshold: Decimal | None) -> list[Account]:
+    """Cash accounts whose spendable balance is under the threshold."""
+    if threshold is None:
+        return []
+    return [a for a in accounts if is_cash_account(a) and _spendable(a) < threshold]
+
+
+def spendable(a: Account) -> Decimal:
+    return _spendable(a)
 
 
 def _spendable(a: Account) -> Decimal:
@@ -93,7 +106,8 @@ def build_digest(d: DigestInput) -> tuple[str, str] | None:
         sections.append(f"Approaching budget for {d.month_label}:\n" + "\n".join(lines))
 
     if d.low_balance_threshold is not None:
-        low = [a for a in d.accounts if is_cash_account(a) and _spendable(a) < d.low_balance_threshold]
+        low = (d.low_balance_accounts if d.low_balance_accounts is not None
+               else low_balance_accounts(d.accounts, d.low_balance_threshold))
         if low:
             flags.append("low balance")
             lines = [f"  - {a.org_name} {a.name}: {_money(_spendable(a))}" for a in low]
