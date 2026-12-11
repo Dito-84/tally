@@ -9,6 +9,7 @@ from .budgets import BudgetAlert
 from .categorize import NON_SPENDING
 from .models import Account, ProviderError
 from .recurring import RecurringCharge
+from .splits import expand_splits
 
 
 @dataclass
@@ -25,6 +26,7 @@ class DigestInput:
     budget_alerts: list[BudgetAlert] = field(default_factory=list)  # only ones not yet sent this month
     # Low cash accounts to report. None = report every low account (no de-duplication).
     low_balance_accounts: list[Account] | None = None
+    splits_to_review: list[dict] = field(default_factory=list)  # charge changed after it was split
 
 
 def month_spend(items: list[dict]) -> Decimal:
@@ -33,7 +35,7 @@ def month_spend(items: list[dict]) -> Decimal:
     A refund (positive amount) in a spending category reduces the total; never below zero.
     """
     total = Decimal(0)
-    for i in items:
+    for i in expand_splits(items):
         if i.get("category") in NON_SPENDING:
             continue
         total -= Decimal(str(i["amount"]))
@@ -112,6 +114,13 @@ def build_digest(d: DigestInput) -> tuple[str, str] | None:
             flags.append("low balance")
             lines = [f"  - {a.org_name} {a.name}: {_money(_spendable(a))}" for a in low]
             sections.append(f"Balances under {_money(d.low_balance_threshold)}:\n" + "\n".join(lines))
+
+    if d.splits_to_review:
+        flags.append("split to review")
+        lines = [f"  - {i['local_date']}  {i.get('merchant', '')}  now {_money(Decimal(str(i['amount'])))}"
+                 for i in d.splits_to_review]
+        sections.append("These charges changed after you split them; open the dashboard to fix the split:\n"
+                        + "\n".join(lines))
 
     if d.new_recurring:
         flags.append("new recurring charge")

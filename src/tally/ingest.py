@@ -174,6 +174,10 @@ class IngestService:
             if aid in {a.account_id for a in accounts} and aid not in errored_accounts:
                 self.repo.clear_alert("low-balance", aid)  # recovered: a future drop alerts again
 
+        review_seen = self.repo.alert_values("split-review")
+        splits_to_review = [i for i in history if i.get("split_review")
+                            and review_seen.get(f"{i['account_id']}:{i['txn_id']}") != str(i["amount"])]
+
         digest = build_digest(
             DigestInput(
                 month_label=f"{today:%B %Y}",
@@ -187,6 +191,7 @@ class IngestService:
                 new_recurring=new_recurring,
                 errors=errors,
                 low_balance_accounts=low_to_report,
+                splits_to_review=splits_to_review,
             )
         )
         if digest:
@@ -196,6 +201,8 @@ class IngestService:
                     self.repo.mark_alert_sent(f"budget{t}:{a.status.key}", budget_period)
             for a in low_to_report:
                 self.repo.set_alert_value("low-balance", a.account_id, str(spendable(a)))
+            for t in splits_to_review:
+                self.repo.set_alert_value("split-review", f"{t['account_id']}:{t['txn_id']}", str(t["amount"]))
 
         # Sunday: the week plan, once per ISO week (after a successful send, so a failure retries).
         plan_sent = False

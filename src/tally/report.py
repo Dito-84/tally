@@ -8,6 +8,7 @@ from decimal import Decimal
 from typing import Any
 
 from tally.categorize import NON_SPENDING
+from tally.splits import expand_splits
 
 
 def is_spend(item: dict[str, Any]) -> bool:
@@ -39,7 +40,7 @@ def merchant_breakdown(items: Iterable[dict[str, Any]], category: str) -> list[d
     """
     totals: dict[str, Decimal] = defaultdict(Decimal)
     counts: dict[str, int] = defaultdict(int)
-    for item in items:
+    for item in expand_splits(items):
         if item.get("category") == category and is_spend(item):
             merchant = item.get("merchant") or item.get("description") or "(unknown)"
             totals[merchant] += -Decimal(str(item["amount"]))

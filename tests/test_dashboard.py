@@ -193,3 +193,25 @@ def test_add_and_remove_a_custom_category(seeded):
     at.button(key="remove_category").click().run()
     assert not at.exception, at.exception
     assert "Pets" not in at.selectbox(key="budget_for").options
+
+
+def test_split_charge_counts_as_its_lines_and_review_warning_shows(seeded):
+    from decimal import Decimal
+
+    from tally.splits import SplitLine
+
+    repo = Repository(boto3.resource("dynamodb", region_name="us-east-1").Table("tally"))
+    repo.set_split("ACT-1", "A", [SplitLine("Groceries", Decimal("-5.25")), SplitLine("Household", Decimal("-13.00"))],
+                   Decimal("-18.25"))
+    at = AppTest.from_file(APP, default_timeout=30)
+    at.run()
+    at.sidebar.selectbox[0].set_value(seeded).run()
+    assert not at.exception, at.exception
+    assert _metric(at, "Spent") == "$69.75"          # unchanged: lines add up to the charge
+    assert any("Split a transaction" in e.label for e in at.expander)
+    assert any("Split from a receipt photo" in e.label for e in at.expander)
+
+    repo._t.update_item(Key={"PK": "ACCT#ACT-1", "SK": "TXN#A"}, UpdateExpression="SET split_review = :t",
+                        ExpressionAttributeValues={":t": True})
+    at.run()
+    assert any("changed amount after you split" in w.value for w in at.warning)

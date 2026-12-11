@@ -24,12 +24,28 @@ from tally.budgets import OVERALL, budget_statuses  # noqa: E402
 from tally.categorize import NON_SPENDING, Rule, all_categories, clean_category_name  # noqa: E402
 from tally.debts import Debt, avalanche, what_if_extra  # noqa: E402
 from tally.planning import current_plan, debt_statuses, history  # noqa: E402
+from tally.receipts import DEFAULT_MODEL, ReceiptReadError, anthropic_client, prepare_image, read_receipt  # noqa: E402
 from tally.report import account_label, merchant_breakdown, shown_balance  # noqa: E402
 from tally.repository import Repository  # noqa: E402
+from tally.splits import (  # noqa: E402
+    SPLIT_CATEGORY,
+    ReceiptItem,
+    SplitError,
+    SplitLine,
+    expand_splits,
+    lines_from_receipt,
+    match_transactions,
+    split_categories,
+    validate_split,
+)
+from tally.splits import money as cents  # noqa: E402
 
 TABLE = os.environ.get("TALLY_TABLE", "tally")
 PROFILE = os.environ.get("AWS_PROFILE")
 REGION = os.environ.get("AWS_REGION", "us-east-1")
+CLAUDE_PARAM = os.environ.get("TALLY_CLAUDE_PARAM", "/tally/anthropic/api-key")
+CLAUDE_MODEL = os.environ.get("TALLY_RECEIPT_MODEL", DEFAULT_MODEL)
+RAW_BUCKET = os.environ.get("TALLY_RAW_BUCKET", "")  # receipt photos go under receipts/ when set
 
 
 @st.cache_resource
@@ -319,11 +335,14 @@ if not items:
 
 df = pd.DataFrame(items)
 df["amount"] = df["amount"].astype(float)
+df["split_cats"] = [split_categories(i) for i in items]
+lines_df = pd.DataFrame(expand_splits(items))  # split charges count as their lines
+lines_df["amount"] = lines_df["amount"].astype(float)
 df["account"] = df["account_id"].map(labels).fillna(df["account_id"])
 df = df.sort_values("local_date", ascending=False)
 
 # ---- Spending by category (click a bar to drill into it)
-spend = df[(df["amount"] < 0) & (~df["category"].isin(NON_SPENDING))]
+spend = lines_df[(lines_df["amount"] < 0) & (~lines_df["category"].isin(NON_SPENDING))]
 selected_cat = None
 if not spend.empty:
     by_cat = (-spend.groupby("category")["amount"].sum()).sort_values(ascending=False)
@@ -356,7 +375,7 @@ if selected_cat:
         column_config={"total": st.column_config.NumberColumn("total", format="$%.2f")},
         hide_index=True, use_container_width=True,
     )
-    df = df[df["category"] == selected_cat]
+    df = df[(df["category"] == selected_cat) | df["split_cats"].apply(lambda cats: selected_cat in cats)]
 
 # ---- Transactions, with editable category
 st.subheader(f"Transactions: {selected_cat}" if selected_cat else "Transactions")
@@ -377,10 +396,142 @@ edited = st.data_editor(
 )
 changes = edited[edited["category"] != view["category"]]
 if not changes.empty and st.button(f"Save {len(changes)} category change(s)"):
-    for row in changes.itertuples():
-        repo.set_category(row.account_id, row.txn_id, row.category)
+    for row, old in zip(changes.itertuples(), view.loc[changes.index, "category"], strict=True):
+        if row.category == SPLIT_CATEGORY:
+            continue  # "Split" is set by the split editor below, not picked by hand
+        if old == SPLIT_CATEGORY:
+            repo.clear_split(row.account_id, row.txn_id, row.category)  # one category again
+        else:
+            repo.set_category(row.account_id, row.txn_id, row.category)
     st.success("Saved. Future syncs won't overwrite these.")
     st.rerun()
+
+# ---- Split a charge into categories, by hand or from a receipt photo
+by_key = {f"{i['account_id']}:{i['txn_id']}": i for i in items}
+debits = [i for i in sorted(items, key=lambda i: i["local_date"], reverse=True) if Decimal(str(i["amount"])) < 0]
+needs_review = [i for i in items if i.get("split_review")]
+if needs_review:
+    st.warning(f"{len(needs_review)} split charge(s) changed amount after you split them. Re-split them below.")
+
+
+def _txn_label(i: dict) -> str:
+    flag = " · split" + (" (review)" if i.get("split_review") else "") if i.get("split") else ""
+    return f"{i['local_date']} · {i.get('merchant', '')} · ${-Decimal(str(i['amount'])):,.2f}{flag}"
+
+
+with st.expander("Split a transaction"):
+    if not debits:
+        st.caption("No charges this month to split.")
+    else:
+        key = st.selectbox("Charge", [f"{i['account_id']}:{i['txn_id']}" for i in debits],
+                           format_func=lambda k: _txn_label(by_key[k]), key="split_pick")
+        txn = by_key[key]
+        charge = Decimal(str(txn["amount"]))
+        choices = [c for c in CATEGORIES if c != SPLIT_CATEGORY]
+        if txn.get("split"):
+            start = [{"category": ln["category"], "amount": float(-Decimal(str(ln["amount"]))),
+                      "note": ln.get("note", "")} for ln in txn["split"]]
+        else:
+            first = txn.get("category") if txn.get("category") in choices else "Uncategorized"
+            start = [{"category": first, "amount": float(-charge), "note": ""},
+                     {"category": "Other", "amount": 0.0, "note": ""}]
+        lines_in = st.data_editor(
+            pd.DataFrame(start), num_rows="dynamic", hide_index=True, use_container_width=True,
+            key=f"split_lines_{key}",
+            column_config={
+                "category": st.column_config.SelectboxColumn("category", options=choices, required=True),
+                "amount": st.column_config.NumberColumn("amount ($)", min_value=0.0, step=0.01, format="%.2f"),
+                "note": st.column_config.TextColumn("note", max_chars=120),
+            },
+        )
+        entered = sum((cents(a) for a in lines_in["amount"].fillna(0)), Decimal(0))
+        left = -charge - entered
+        st.caption(f"Charge ${-charge:,.2f} · lines ${entered:,.2f} · "
+                   + (f"${left:,.2f} left to assign" if left > 0 else
+                      f"${-left:,.2f} over" if left < 0 else "adds up ✓"))
+        s1, s2 = st.columns(2)
+        if s1.button("Save split", key="split_save", use_container_width=True):
+            try:
+                lines = validate_split(charge, [
+                    SplitLine(str(r.category), -cents(r.amount or 0), str(r.note or ""))
+                    for r in lines_in.itertuples() if r.amount], choices)
+                repo.set_split(txn["account_id"], txn["txn_id"], lines, charge)
+                st.rerun()
+            except SplitError as exc:
+                st.warning(str(exc))
+        if txn.get("split") and s2.button("Remove split", key="split_remove", use_container_width=True):
+            repo.clear_split(txn["account_id"], txn["txn_id"], txn["split"][0]["category"])
+            st.rerun()
+
+
+@st.cache_resource
+def _claude():
+    key = boto3.Session(profile_name=PROFILE, region_name=REGION).client("ssm").get_parameter(
+        Name=CLAUDE_PARAM, WithDecryption=True)["Parameter"]["Value"]
+    return anthropic_client(key)
+
+
+with st.expander("Split from a receipt photo"):
+    st.caption("Upload a photo (JPG, PNG, WEBP or iPhone HEIC). Claude reads the items; you check them "
+               "before anything is saved. Only the image is sent, never your account data.")
+    photo = st.file_uploader("Receipt photo", type=["jpg", "jpeg", "png", "webp", "heic", "heif"],
+                             key="receipt_photo")
+    if photo is not None and st.button("Read receipt", key="receipt_read"):
+        try:
+            st.session_state["receipt"] = read_receipt(photo.getvalue(), list(CATEGORIES), _claude(),
+                                                       model=CLAUDE_MODEL)
+            st.session_state["receipt_photo_bytes"] = photo.getvalue()
+        except ReceiptReadError as exc:
+            st.warning(str(exc))
+        except Exception as exc:  # noqa: BLE001 - API key missing, network, rate limit
+            st.warning(f"Couldn't read the receipt ({type(exc).__name__}). Is the API key set (make claude-key)?")
+    receipt = st.session_state.get("receipt")
+    if receipt is not None:
+        st.write(f"**{receipt.merchant or 'Receipt'}** · {receipt.when or 'date not found'} · "
+                 f"total ${receipt.total:,.2f} (tax ${receipt.tax:,.2f})")
+        items_in = st.data_editor(
+            pd.DataFrame([{"item": i.name, "amount": float(i.amount),
+                           "taxable": {True: "yes", False: "no", None: "unknown"}[i.taxable],
+                           "category": i.category} for i in receipt.items]),
+            num_rows="dynamic", hide_index=True, use_container_width=True, key="receipt_items",
+            column_config={
+                "category": st.column_config.SelectboxColumn(
+                    "category", options=[c for c in CATEGORIES if c != SPLIT_CATEGORY], required=True),
+                "taxable": st.column_config.SelectboxColumn("taxable", options=["yes", "no", "unknown"]),
+                "amount": st.column_config.NumberColumn("amount ($)", step=0.01, format="%.2f"),
+            },
+        )
+        parsed = [ReceiptItem(str(r.item), cents(r.amount or 0), str(r.category),
+                              {"yes": True, "no": False}.get(str(r.taxable)))
+                  for r in items_in.itertuples() if r.amount]
+        pool = repo.query_month(month) + (repo.query_month(months[months.index(month) + 1])
+                                          if months.index(month) + 1 < len(months) else [])
+        candidates = match_transactions(pool, receipt.total, receipt.when, receipt.merchant)
+        if not candidates:
+            st.info("No charge matches this receipt's total within 3 days yet. It may not have synced; "
+                    "try again after the next sync, or split the charge by hand above.")
+        else:
+            pick = st.selectbox("Matching charge", range(len(candidates)),
+                                format_func=lambda k: _txn_label(candidates[k]), key="receipt_match")
+            target = candidates[pick]
+            if st.button("Save split from receipt", key="receipt_save"):
+                try:
+                    tcharge = Decimal(str(target["amount"]))
+                    proposed = lines_from_receipt(parsed, receipt.tax, tcharge)
+                    if len(proposed) == 1:  # everything in one category: no split needed
+                        repo.set_category(target["account_id"], target["txn_id"], proposed[0].category)
+                    else:
+                        lines = validate_split(tcharge, proposed, [c for c in CATEGORIES if c != SPLIT_CATEGORY])
+                        repo.set_split(target["account_id"], target["txn_id"], lines, tcharge)
+                    if RAW_BUCKET and st.session_state.get("receipt_photo_bytes"):
+                        jpeg, _ = prepare_image(st.session_state["receipt_photo_bytes"])  # EXIF/GPS stripped
+                        boto3.Session(profile_name=PROFILE, region_name=REGION).client("s3").put_object(
+                            Bucket=RAW_BUCKET, Key=f"receipts/{target['account_id']}/{target['txn_id']}.jpg",
+                            Body=jpeg, ContentType="image/jpeg")
+                    st.session_state.pop("receipt", None)
+                    st.rerun()
+                except SplitError as exc:
+                    st.warning(str(exc))
 
 # ---- Recurring
 st.subheader("Recurring charges")

@@ -268,6 +268,37 @@ payment stays a Transfer, so nothing is counted twice when a card is connected.
 
 ---
 
+### ADR-14 · Transaction splits and receipt reading (2026-12-11)
+**Problem.** A bank only sends one total per charge, so a mixed store run lands in a single
+category, which makes category totals and budgets wrong.
+
+**Decision.**
+- **Store a split on the transaction itself** (`split`: list of {category, amount, note};
+  `split_total`: the charge it was made for), not as separate items. One read gets the whole
+  picture, the sync's upsert never touches those attributes, and the parent keeps its
+  identity for de-duplication. The parent's category shows as "Split" (source `manual`, so
+  rules and syncs leave it alone).
+- **One expansion point.** Every function that totals money (`month_spend`,
+  `category_spend`, budgets, the merchant breakdown, dashboard charts) calls
+  `expand_splits()` first, which is idempotent.
+- **Integrity.** Lines must add up to the charge to the cent, all with the charge's sign, in
+  known categories (validated in code, and the save is conditional on the stored amount
+  still matching). If the bank later changes the amount, the split is kept, flagged
+  `split_review`, and emailed once per new amount.
+- **Receipts are read from the local dashboard, not Lambda.** The dashboard already runs
+  with the owner's AWS identity, so no new public endpoint, no new Lambda permissions, and
+  the Anthropic SDK stays out of the Lambda bundle. The API key is an SSM SecureString.
+  The image is converted (HEIC→JPEG), resized to a 1,568 px long edge, and stripped of
+  EXIF/GPS before being sent. The model must answer through a forced tool schema; amounts are
+  re-parsed as Decimals; unknown categories fall back to Uncategorized; printed text is
+  treated as data. Nothing is saved until the user confirms.
+- **Tax.** It's allocated over the items the receipt marks taxable (all items if it doesn't
+  say), with largest-remainder rounding so the shares add to the cent. Differences of up to
+  $0.05 between a receipt and the charge go to the largest line; bigger ones are refused.
+
+**Trade-offs.** Uploading from the phone needs AirDrop or iCloud Photos until the remote
+dashboard (roadmap) exists. Emailed receipts (stage 3) can reuse the same parser later.
+
 ## 4. Data model (single table `tally`)
 
 | Entity | PK | SK | GSI1 (PK / SK) | GSI2 (PK / SK) |
@@ -276,6 +307,7 @@ payment stays a Transfer, so nothing is counted twice when a card is connected.
 | Account | `ACCOUNTS` | `ACCT#<acct>` | — | — |
 | User rule | `RULES` | `RULE#0100#<pattern>` | — | — |
 | Custom category | `CATEGORIES` | `CAT#<name, lowercased>` | — | — |
+| Split (on a transaction) | attributes `split`, `split_total`, `split_review` | — | — | — |
 | Recurring charge | `RECUR` | `MERCH#<merchant>` | — | — |
 | Sync state | `SYNC` | `STATE` | — | — |
 | Budget | `BUDGETS` | `BUDGET#<category or __overall__>` | — | — |
