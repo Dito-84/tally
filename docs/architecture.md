@@ -275,6 +275,7 @@ payment stays a Transfer, so nothing is counted twice when a card is connected.
 | Transaction | `ACCT#<acct>` | `TXN#<id>` | `MONTH#2026-11` / `2026-11-30#<acct>#<id>` | `MERCH#WAL MART` / `2026-11-30` |
 | Account | `ACCOUNTS` | `ACCT#<acct>` | — | — |
 | User rule | `RULES` | `RULE#0100#<pattern>` | — | — |
+| Custom category | `CATEGORIES` | `CAT#<name, lowercased>` | — | — |
 | Recurring charge | `RECUR` | `MERCH#<merchant>` | — | — |
 | Sync state | `SYNC` | `STATE` | — | — |
 | Budget | `BUDGETS` | `BUDGET#<category or __overall__>` | — | — |
@@ -290,7 +291,7 @@ payment stays a Transfer, so nothing is counted twice when a card is connected.
 | Upsert or delete one transaction | GetItem/UpdateItem on the primary key |
 | Pending transactions for an account | Query PK `ACCT#…`, `begins_with(SK,"TXN#")`, filter `pending=true` |
 | All accounts and balances | Query PK `ACCOUNTS` |
-| User rules, recurring list, sync state | Query on the fixed partition |
+| User rules, custom categories, recurring list, sync state | Query on the fixed partition |
 
 At this volume, hot partitions are a non-issue. Each GSI projects `ALL` because items are tiny
 and that avoids fetch-backs.

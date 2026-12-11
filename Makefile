@@ -2,7 +2,7 @@ PROFILE ?= default
 REGION  ?= us-east-1
 STACK   ?= tally
 
-.PHONY: install hooks secrets-scan test lint validate build deploy deploy-guided claim invoke logs dashboard week bills bills-import plan-settings debts debt
+.PHONY: migrate-categories install hooks secrets-scan test lint validate build deploy deploy-guided claim invoke logs dashboard week bills bills-import plan-settings debts debt
 
 install:            ## create .venv with dev + dashboard deps (needs Python 3.12+)
 	@python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 12) else "Python 3.12+ required, found " + sys.version.split()[0] + ". Run: conda create -n tally python=3.12 -y && conda activate tally")'
@@ -60,6 +60,9 @@ CSV  ?= bills.local.csv
 
 week:               ## print this week's plan: cash, deposits, bills due, safe to spend
 	$(BILLS) week
+
+migrate-categories: ## one-time: move "Transport" to "Transportation" (transactions, budgets, rules)
+	python3 scripts/rename_category.py --profile $(PROFILE) --region $(REGION) --table $(STACK)
 
 bills:              ## list bills with last paid and next due
 	$(BILLS) list

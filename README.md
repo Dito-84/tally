@@ -169,6 +169,10 @@ make dashboard                    # http://127.0.0.1:8501
   merchants and transactions; click empty space to clear.
 - **Fix a category** in the dashboard's transaction table (tip: click the *Uncategorized* bar
   first to list only those). Manual edits are never overwritten by later syncs.
+- **Add your own categories** in the dashboard sidebar (**Categories**). They're stored in
+  your DynamoDB table, not in this public repo, and count as spending. Built-ins include
+  Transportation (rides, tolls), Parking, Auto (parts, oil changes) and Entertainment/Lifestyle.
+  After upgrading from a version that had "Transport", run `make migrate-categories` once.
 - **Add a rule** in the dashboard sidebar (e.g. "COSTCO" → Groceries). New
   transactions use it automatically; click **Re-apply rules** to update past ones (manual
   edits are kept).
