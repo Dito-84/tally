@@ -15,6 +15,7 @@ from .categorize import Rule
 from .debts import Debt
 from .models import Account, Transaction
 from .recurring import RecurringCharge
+from .splits import SPLIT_CATEGORY, SplitLine
 
 
 @dataclass(frozen=True)
@@ -116,6 +117,14 @@ class Repository:
         old = resp.get("Attributes")
         if not old:
             return UPSERT_NEW
+        if old.get("split") and Decimal(str(old.get("split_total", old.get("amount")))) != t.amount:
+            # The charge changed after it was split (a tip, a gas hold settling): keep the lines
+            # but flag them, so totals don't silently use numbers that no longer add up.
+            self._t.update_item(
+                Key={"PK": f"ACCT#{t.account_id}", "SK": f"TXN#{t.txn_id}"},
+                UpdateExpression="SET #r = :t", ExpressionAttributeNames={"#r": "split_review"},
+                ExpressionAttributeValues={":t": True},
+            )
         if old.get("pending") and not t.pending:
             return UPSERT_POSTED
         return UPSERT_UPDATED
@@ -136,6 +145,29 @@ class Repository:
         """month is 'YYYY-MM'."""
         return list(
             self._query_all(IndexName="GSI1", KeyConditionExpression=Key("GSI1PK").eq(f"MONTH#{month}"))
+        )
+
+    def set_split(self, account_id: str, txn_id: str, lines: list[SplitLine], charge: Decimal) -> None:
+        """Save a validated split. The parent shows as "Split"; totals use the lines."""
+        self._t.update_item(
+            Key={"PK": f"ACCT#{account_id}", "SK": f"TXN#{txn_id}"},
+            UpdateExpression="SET #s = :lines, #st = :charge, #c = :cat, #cs = :src REMOVE #r",
+            ConditionExpression="attribute_exists(PK) AND #a = :charge",
+            ExpressionAttributeNames={"#s": "split", "#st": "split_total", "#c": "category",
+                                      "#cs": "category_source", "#r": "split_review", "#a": "amount"},
+            ExpressionAttributeValues={":lines": [ln.as_item() for ln in lines], ":charge": charge,
+                                       ":cat": SPLIT_CATEGORY, ":src": "manual"},
+        )
+
+    def clear_split(self, account_id: str, txn_id: str, category: str) -> None:
+        """Undo a split and give the whole charge one category again (a manual edit)."""
+        self._t.update_item(
+            Key={"PK": f"ACCT#{account_id}", "SK": f"TXN#{txn_id}"},
+            UpdateExpression="SET #c = :cat, #cs = :src REMOVE #s, #st, #r",
+            ConditionExpression=Attr("PK").exists(),
+            ExpressionAttributeNames={"#c": "category", "#cs": "category_source", "#s": "split",
+                                      "#st": "split_total", "#r": "split_review"},
+            ExpressionAttributeValues={":cat": category, ":src": "manual"},
         )
 
     def set_category(self, account_id: str, txn_id: str, category: str) -> None:
@@ -303,6 +335,16 @@ class Repository:
         counts = {"transactions": 0, "budgets": 0, "rules": 0}
         for month in months:
             for item in self.query_month(month):
+                lines = item.get("split") or []
+                if any(ln.get("category") == old for ln in lines):
+                    moved = [{**ln, "category": new if ln.get("category") == old else ln["category"]}
+                             for ln in lines]
+                    self._t.update_item(
+                        Key={"PK": f"ACCT#{item['account_id']}", "SK": f"TXN#{item['txn_id']}"},
+                        UpdateExpression="SET #s = :lines", ExpressionAttributeNames={"#s": "split"},
+                        ExpressionAttributeValues={":lines": moved},
+                    )
+                    counts["transactions"] += 1
                 if item.get("category") == old:
                     self._t.update_item(
                         Key={"PK": f"ACCT#{item['account_id']}", "SK": f"TXN#{item['txn_id']}"},

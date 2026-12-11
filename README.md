@@ -173,6 +173,17 @@ make dashboard                    # http://127.0.0.1:8501
   your DynamoDB table, not in this public repo, and count as spending. Built-ins include
   Transportation (rides, tolls), Parking, Auto (parts, oil changes) and Entertainment/Lifestyle.
   After upgrading from a version that had "Transport", run `make migrate-categories` once.
+- **Split a charge** (e.g. a store run that was part groceries, part household) under
+  **Split a transaction**: add lines until they add up to the charge. Totals, budgets and
+  charts then count the lines. If the bank later changes the amount (a tip, a gas hold),
+  Tally keeps the split, flags it, and emails you once.
+- **Split from a receipt photo**: upload a photo (AirDrop or iCloud Photos from your phone;
+  iPhone HEIC works). Claude reads the items, Tally spreads the tax over the taxed items,
+  finds the matching charge, and shows the split for you to check before saving. One-time
+  setup: create an API key at console.anthropic.com, then `make claude-key` (hidden input,
+  stored in SSM). Only the image goes to Anthropic, resized and with location/EXIF data
+  removed; the photo is kept in your private bucket under `receipts/`. Cost is roughly a
+  cent per receipt.
 - **Add a rule** in the dashboard sidebar (e.g. "COSTCO" → Groceries). New
   transactions use it automatically; click **Re-apply rules** to update past ones (manual
   edits are kept).
@@ -192,6 +203,15 @@ For a least-privilege IAM user or role on your Mac (replace the account ID):
     "Resource": [
       "arn:aws:dynamodb:us-east-1:123456789012:table/tally",
       "arn:aws:dynamodb:us-east-1:123456789012:table/tally/index/*"
+    ]
+  }, {
+    "Sid": "ReceiptPhotos",
+    "Effect": "Allow",
+    "Action": ["ssm:GetParameter", "s3:PutObject", "cloudformation:DescribeStacks"],
+    "Resource": [
+      "arn:aws:ssm:us-east-1:123456789012:parameter/tally/anthropic/api-key",
+      "arn:aws:s3:::<raw-bucket-name>/receipts/*",
+      "arn:aws:cloudformation:us-east-1:123456789012:stack/tally/*"
     ]
   }]
 }

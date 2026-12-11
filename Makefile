@@ -2,7 +2,7 @@ PROFILE ?= default
 REGION  ?= us-east-1
 STACK   ?= tally
 
-.PHONY: migrate-categories install hooks secrets-scan test lint validate build deploy deploy-guided claim invoke logs dashboard week bills bills-import plan-settings debts debt
+.PHONY: claude-key migrate-categories install hooks secrets-scan test lint validate build deploy deploy-guided claim invoke logs dashboard week bills bills-import plan-settings debts debt
 
 install:            ## create .venv with dev + dashboard deps (needs Python 3.12+)
 	@python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 12) else "Python 3.12+ required, found " + sys.version.split()[0] + ". Run: conda create -n tally python=3.12 -y && conda activate tally")'
@@ -51,9 +51,16 @@ invoke:             ## run a sync now, without waiting for the schedule
 logs:
 	sam logs -n IngestFunction --stack-name $(STACK) --tail --profile $(PROFILE) --region $(REGION)
 
+# Receipt photos go to the stack's raw bucket (receipts/ prefix); looked up once per launch.
+RAW_BUCKET_CMD = aws cloudformation describe-stacks --stack-name $(STACK) --profile $(PROFILE) --region $(REGION) \
+	--query "Stacks[0].Outputs[?OutputKey=='RawBucketName'].OutputValue" --output text 2>/dev/null
+
 dashboard:
-	AWS_PROFILE=$(PROFILE) AWS_REGION=$(REGION) TALLY_TABLE=$(STACK) streamlit run dashboard/app.py \
-		--server.address 127.0.0.1 --browser.gatherUsageStats false
+	AWS_PROFILE=$(PROFILE) AWS_REGION=$(REGION) TALLY_TABLE=$(STACK) TALLY_RAW_BUCKET="$$($(RAW_BUCKET_CMD))" \
+		streamlit run dashboard/app.py --server.address 127.0.0.1 --browser.gatherUsageStats false
+
+claude-key:         ## store your Claude API key (for reading receipt photos) in SSM, input hidden
+	python3 scripts/store_secret.py --profile $(PROFILE) --region $(REGION)
 
 BILLS = python3 scripts/bills.py --profile $(PROFILE) --region $(REGION) --table $(STACK)
 CSV  ?= bills.local.csv

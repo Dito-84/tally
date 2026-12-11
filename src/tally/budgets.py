@@ -14,6 +14,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from .categorize import NON_SPENDING
+from .splits import expand_splits
 
 OVERALL = "__overall__"  # storage key for the all-categories budget
 WARN_PCT = Decimal(80)    # first email when spending reaches 80% of a budget
@@ -29,7 +30,7 @@ def label(key: str) -> str:
 def category_spend(items: list[dict[str, Any]]) -> dict[str, Decimal]:
     """Net spending per category for a set of transactions (charges minus refunds, floor 0)."""
     totals: dict[str, Decimal] = {}
-    for i in items:
+    for i in expand_splits(items):
         cat = i.get("category")
         if not cat or cat in NON_SPENDING:
             continue
@@ -89,6 +90,7 @@ def month_fraction(month: str, today: date) -> Decimal:
 def budget_statuses(budgets: dict[str, Decimal], items: list[dict[str, Any]], month: str,
                     today: date) -> list[BudgetStatus]:
     """Progress for every budget in `month`: overall first, then the fullest categories."""
+    items = expand_splits(items)
     by_cat = category_spend(items)
     # Overall = net of everything, floored once (same as the dashboard's "Spent" figure).
     overall = max(sum((-Decimal(str(i["amount"])) for i in items
