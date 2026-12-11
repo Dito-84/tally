@@ -21,7 +21,7 @@ import streamlit as st  # noqa: E402
 from tally.alerts import month_spend  # noqa: E402
 from tally.bills import VARIES, WEEKDAYS, Bill, PlanSettings, match_payments, payday_label, schedule  # noqa: E402
 from tally.budgets import OVERALL, budget_statuses  # noqa: E402
-from tally.categorize import CATEGORIES, NON_SPENDING, Rule  # noqa: E402
+from tally.categorize import NON_SPENDING, Rule, all_categories, clean_category_name  # noqa: E402
 from tally.debts import Debt, avalanche, what_if_extra  # noqa: E402
 from tally.planning import current_plan, debt_statuses, history  # noqa: E402
 from tally.report import account_label, merchant_breakdown, shown_balance  # noqa: E402
@@ -38,6 +38,7 @@ def table():
 
 
 repo = Repository(table())
+CATEGORIES = all_categories(repo.list_custom_categories())  # built-in + the user's own (private, in DynamoDB)
 LOGO = str(Path(__file__).with_name("logo.png"))
 st.set_page_config(page_title="Tally", page_icon=LOGO, layout="wide")
 st.logo(LOGO, size="large")
@@ -364,7 +365,10 @@ view = df[["local_date", "account", "merchant", "description", "amount", "catego
 edited = st.data_editor(
     view,
     column_config={
-        "category": st.column_config.SelectboxColumn("category", options=list(CATEGORIES), required=True),
+        # Any label already on a transaction stays selectable, even a removed custom category.
+        "category": st.column_config.SelectboxColumn(
+            "category", options=CATEGORIES + sorted(set(view["category"].dropna()) - set(CATEGORIES)),
+            required=True),
         "amount": st.column_config.NumberColumn("amount", format="$%.2f"),
         "account_id": None, "txn_id": None,
     },
@@ -396,6 +400,23 @@ with st.sidebar.expander("Add a categorization rule"):
     if st.button("Add rule") and pattern.strip():
         repo.put_user_rule(Rule(pattern.strip(), category, priority=50))
         st.success("Rule saved. New transactions use it from the next sync.")
+
+with st.sidebar.expander("Categories"):
+    st.caption("Add your own. They're stored privately in your AWS account and count as spending.")
+    custom = repo.list_custom_categories()
+    new_name = st.text_input("New category", placeholder="e.g. Pets", key="new_category")
+    if st.button("Add category", key="add_category"):
+        try:
+            repo.put_custom_category(clean_category_name(new_name, CATEGORIES))
+            st.rerun()
+        except ValueError as exc:
+            st.warning(str(exc))
+    if custom:
+        gone = st.selectbox("Your categories", custom, key="remove_category_pick")
+        if st.button("Remove", key="remove_category"):
+            repo.delete_custom_category(gone)
+            st.caption("Removed from the list; transactions already in it keep the label.")
+            st.rerun()
 
 with st.sidebar.expander("Re-apply rules to past transactions"):
     st.caption("Re-categorizes the last 12 months with your current rules. Manual edits are kept.")

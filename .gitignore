@@ -71,7 +71,10 @@ htmlcov/
 *.qif
 exports/
 
-# ---------------------------------------------------------------- editors & OS
+# ---------------------------------------------------------------- editors, AI tools & OS
+# Local AI coding-tool settings (may hold personal permissions); never commit.
+.claude/
+.agents/
 .DS_Store
 .idea/
 .vscode/

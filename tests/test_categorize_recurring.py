@@ -12,7 +12,7 @@ from tally.recurring import Charge, detect_recurring
 @pytest.mark.parametrize("desc,expected", [
     ("WAL-MART #1234 ANYTOWN", "Groceries"),
     ("UBER EATS PENDING", "Dining"),       # specific rule beats generic "UBER"
-    ("UBER *TRIP HELP.UBER.COM", "Transport"),
+    ("UBER *TRIP HELP.UBER.COM", "Transportation"),
     ("NETFLIX.COM 866-579-7172", "Subscriptions"),
     ("ZELLE TO JOHN", "Transfers"),
     ("RANDOM SHOP 99", "Uncategorized"),

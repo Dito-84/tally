@@ -12,10 +12,42 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 CATEGORIES = (
-    "Groceries", "Dining", "Gas", "Transport", "Personal care", "Household",
-    "Shopping", "Subscriptions", "Utilities", "Cash", "Income",
+    "Groceries", "Dining", "Gas", "Transportation", "Parking", "Auto", "Personal care", "Household",
+    "Shopping", "Entertainment/Lifestyle", "Subscriptions", "Utilities", "Cash", "Income",
     "Transfers", "Debt payments", "Fees", "Other", "Uncategorized",
 )
+
+# Renamed built-in categories: old name -> new name (see scripts/rename_category.py).
+RENAMED_CATEGORIES = {"Transport": "Transportation"}
+
+MAX_CATEGORY_LEN = 40
+
+
+def all_categories(custom: list[str] | tuple[str, ...] = ()) -> list[str]:
+    """Built-in categories plus the user's own, which sit just before Other / Uncategorized.
+
+    Custom categories always count as spending (they appear in budgets and totals).
+    """
+    builtin = list(CATEGORIES)
+    tail = ["Other", "Uncategorized"]
+    head = [c for c in builtin if c not in tail]
+    seen = {c.casefold() for c in builtin}
+    extra = [c for c in custom if c.casefold() not in seen]
+    return head + sorted(extra, key=str.casefold) + tail
+
+
+def clean_category_name(name: str, existing: list[str]) -> str:
+    """Validate a new custom category name; returns the cleaned name or raises ValueError."""
+    cleaned = " ".join(name.split())
+    if not cleaned:
+        raise ValueError("Enter a name.")
+    if len(cleaned) > MAX_CATEGORY_LEN:
+        raise ValueError(f"Keep it under {MAX_CATEGORY_LEN} characters.")
+    if not all(ch.isprintable() for ch in cleaned):
+        raise ValueError("Use letters, numbers and simple punctuation only.")
+    if cleaned.casefold() in {c.casefold() for c in existing}:
+        raise ValueError(f"\"{cleaned}\" already exists.")
+    return cleaned
 
 # Categories that are not spending (excluded from budget totals).
 # Debt payments are shown (with "Debt paid" in the dashboard) but aren't spending: the purchases
@@ -61,7 +93,14 @@ DEFAULT_RULES: tuple[Rule, ...] = tuple(
     + _r(40, "Gas", "SHELL OIL", "EXXON", "CHEVRON", "RACETRAC", "SUNOCO", "MARATHON", "CIRCLE K")
     + _r(45, "Dining", "WAWA", "MCDONALD", "STARBUCKS", "CHICK-FIL-A", "DUNKIN", "TACO BELL",
          "WENDY", "BURGER KING", "CHIPOTLE", "PANERA", "SUBWAY")
-    + _r(50, "Transport", "UBER", "LYFT", "SUNPASS", "PARKING")
+    + _r(48, "Parking", "PARKMOBILE", "PARK MOBILE", "SPOTHERO", "LAZ PARKING", "SP PLUS", "PARKING")
+    + _r(50, "Transportation", "UBER", "LYFT", "SUNPASS", "E-PASS", "EPASS", "E-ZPASS", "EZPASS",
+         "TOLL BY PLATE", "TOLLWAY", "TOLL ROAD")
+    + _r(52, "Auto", "AUTOZONE", "ADVANCE AUTO", "OREILLY AUTO", "O'REILLY AUTO", "NAPA AUTO", "JIFFY LUBE",
+         "VALVOLINE", "TAKE 5 OIL", "PEP BOYS", "FIRESTONE", "DISCOUNT TIRE", "MIDAS", "MEINEKE")
+    + _r(85, "Entertainment/Lifestyle", "AMC THEATRE", "AMC ONLINE", "REGAL CINEMA", "REGAL THEAT", "CINEMARK",
+         "TICKETMASTER", "STUBHUB", "EVENTBRITE", "STEAMGAMES", "STEAM PURCHASE", "PLAYSTATION", "XBOX",
+         "NINTENDO", "TOPGOLF", "DAVE & BUSTER", "DAVE AND BUSTER", "BOWLERO")
     + _r(60, "Subscriptions", "NETFLIX", "SPOTIFY", "HULU", "DISNEY PLUS", "DISNEYPLUS", "YOUTUBE",
          "APPLE.COM/BILL", "GOOGLE ONE", "AMAZON PRIME", "OPENAI", "ANTHROPIC", "CLAUDE.AI",
          "AMAZON WEB SERVICES", "AWS EMEA", "GITHUB")

@@ -174,3 +174,22 @@ def test_sidebar_shows_the_logo(seeded, monkeypatch):
     assert not at.exception, at.exception
     [(image, kw)] = calls
     assert image.endswith("dashboard/logo.png") and kw.get("size") == "large"
+
+
+def test_add_and_remove_a_custom_category(seeded):
+    at = AppTest.from_file(APP, default_timeout=30)
+    at.run()
+    at.text_input(key="new_category").input("Pets").run()
+    at.button(key="add_category").click().run()
+    assert not at.exception, at.exception
+    assert "Pets" in at.selectbox(key="remove_category_pick").options
+    assert "Pets" in at.selectbox(key="budget_for").options  # usable for budgets too
+
+    at.text_input(key="new_category").input("groceries").run()  # duplicate of a built-in
+    at.button(key="add_category").click().run()
+    assert any("already exists" in w.value for w in at.warning)
+
+    at.selectbox(key="remove_category_pick").set_value("Pets").run()
+    at.button(key="remove_category").click().run()
+    assert not at.exception, at.exception
+    assert "Pets" not in at.selectbox(key="budget_for").options

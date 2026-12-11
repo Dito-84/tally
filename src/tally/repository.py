@@ -284,6 +284,46 @@ class Repository:
     def delete_debt(self, key: str) -> None:
         self._t.delete_item(Key={"PK": "DEBTS", "SK": f"DEBT#{key}"})
 
+    # --- custom categories ----------------------------------------------------
+    def list_custom_categories(self) -> list[str]:
+        """The user's own categories (private: stored in DynamoDB, never in the public code)."""
+        items = self._query_all(KeyConditionExpression=Key("PK").eq("CATEGORIES"))
+        return sorted((i["name"] for i in items), key=str.casefold)
+
+    def put_custom_category(self, name: str) -> None:
+        self._t.put_item(Item={"PK": "CATEGORIES", "SK": f"CAT#{name.casefold()}", "name": name})
+
+    def delete_custom_category(self, name: str) -> None:
+        """Removes the option only; transactions already in it keep their label."""
+        self._t.delete_item(Key={"PK": "CATEGORIES", "SK": f"CAT#{name.casefold()}"})
+
+    def rename_category(self, old: str, new: str, months: list[str]) -> dict[str, int]:
+        """Move every use of a category name to a new one: transactions (manual edits too, the
+        label is all that changes), budgets and user rules. Safe to run more than once."""
+        counts = {"transactions": 0, "budgets": 0, "rules": 0}
+        for month in months:
+            for item in self.query_month(month):
+                if item.get("category") == old:
+                    self._t.update_item(
+                        Key={"PK": f"ACCT#{item['account_id']}", "SK": f"TXN#{item['txn_id']}"},
+                        UpdateExpression="SET #c = :new",
+                        ConditionExpression="#c = :old",
+                        ExpressionAttributeNames={"#c": "category"},
+                        ExpressionAttributeValues={":new": new, ":old": old},
+                    )
+                    counts["transactions"] += 1
+        budgets = self.list_budgets()
+        if old in budgets:
+            if new not in budgets:
+                self.put_budget(new, budgets[old])
+            self.delete_budget(old)
+            counts["budgets"] += 1
+        for rule in self.list_user_rules():
+            if rule.category == old:
+                self.put_user_rule(Rule(rule.pattern, new, rule.priority))
+                counts["rules"] += 1
+        return counts
+
     # --- rules ---------------------------------------------------------------
     def list_user_rules(self) -> list[Rule]:
         items = self._query_all(KeyConditionExpression=Key("PK").eq("RULES"))
