@@ -179,6 +179,17 @@ class Repository:
         """Called only after the email is published, so a failed send is retried next run."""
         self._t.put_item(Item={"PK": "ALERT", "SK": f"{kind}#{period}"})
 
+    def alert_values(self, kind: str) -> dict[str, str]:
+        """{key: value} for every marker of one kind, e.g. low-balance#<account_id> -> "16.05"."""
+        items = self._query_all(KeyConditionExpression=Key("PK").eq("ALERT") & Key("SK").begins_with(f"{kind}#"))
+        return {i["SK"].split("#", 1)[1]: i.get("value", "") for i in items}
+
+    def set_alert_value(self, kind: str, key: str, value: str) -> None:
+        self._t.put_item(Item={"PK": "ALERT", "SK": f"{kind}#{key}", "value": value})
+
+    def clear_alert(self, kind: str, key: str) -> None:
+        self._t.delete_item(Key={"PK": "ALERT", "SK": f"{kind}#{key}"})
+
     # --- budgets -------------------------------------------------------------
     def list_budgets(self) -> dict[str, Decimal]:
         """{category or budgets.OVERALL: monthly limit in dollars}."""

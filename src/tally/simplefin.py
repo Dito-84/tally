@@ -9,7 +9,9 @@ from __future__ import annotations
 import base64
 import binascii
 import json
+import logging
 import ssl
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -31,19 +33,39 @@ class SimpleFinPaymentRequired(SimpleFinError):
 
 
 Opener = Callable[[urllib.request.Request, float], object]
+log = logging.getLogger(__name__)
+
+# Worth one more try in the same run: timeouts, network errors, refused redirects, 429, 5xx.
+_TRANSIENT_HTTP = {307, 308, 301, 302, 303, 408, 429, 500, 502, 503, 504}
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    """Refuse redirects. urllib would otherwise replay the Authorization header to
-    whatever host a redirect points at, leaking the bank-data credentials."""
+class _SameHostRedirect(urllib.request.HTTPRedirectHandler):
+    """Follow a redirect only if it stays on HTTPS and on the same host and port.
+
+    SimpleFIN Bridge sometimes answers 307 (retry at another address). urllib, left alone,
+    would follow a redirect anywhere and replay the Authorization header, leaking the
+    bank-data credentials. So: same origin only, at most 3 hops, and every hop is logged
+    (host and path, never the query or credentials).
+    """
+
+    max_redirections = 3
+    max_repeats = 2
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        raise urllib.error.HTTPError(req.full_url, code, "Redirect refused", headers, fp)
+        old, new = urllib.parse.urlsplit(req.full_url), urllib.parse.urlsplit(newurl)
+        if new.scheme != "https" or new.hostname != old.hostname or new.port != old.port:
+            log.warning("SimpleFIN redirect %s to another origin refused: %s", code, new.hostname)
+            raise urllib.error.HTTPError(req.full_url, code, "Redirect to another origin refused", headers, fp)
+        log.warning("SimpleFIN redirect %s followed: %s%s", code, new.hostname, new.path)
+        new_req = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new_req is not None and req.has_header("Authorization") and not new_req.has_header("Authorization"):
+            new_req.add_header("Authorization", req.get_header("Authorization"))  # same origin only
+        return new_req
 
 
 def _default_opener(request: urllib.request.Request, timeout: float):
     context = ssl.create_default_context()  # verifies certificates and hostnames
-    opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=context), _NoRedirect())
+    opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=context), _SameHostRedirect())
     return opener.open(request, timeout=timeout)
 
 
@@ -79,7 +101,8 @@ def claim_access_url(setup_token: str, opener: Opener = _default_opener, timeout
 
 
 class SimpleFinClient:
-    def __init__(self, access_url: str, opener: Opener = _default_opener, timeout: float = 60):
+    def __init__(self, access_url: str, opener: Opener = _default_opener, timeout: float = 45,
+                 attempts: int = 2, retry_delay: float = 5, sleep: Callable[[float], None] = time.sleep):
         parts = urllib.parse.urlsplit(access_url)
         if parts.scheme != "https":
             raise SimpleFinError("Access URL must be HTTPS.")
@@ -93,7 +116,10 @@ class SimpleFinClient:
         token = base64.b64encode(f"{user}:{password}".encode()).decode()
         self._auth_header = f"Basic {token}"
         self._opener = opener
-        self._timeout = timeout
+        self._timeout = timeout  # per attempt; 2 x 45 s + 5 s stays inside the 120 s Lambda timeout
+        self._attempts = max(1, attempts)
+        self._retry_delay = retry_delay
+        self._sleep = sleep
 
     @property
     def host(self) -> str:
@@ -114,6 +140,17 @@ class SimpleFinClient:
                 "User-Agent": USER_AGENT,
             },
         )
+        for attempt in range(1, self._attempts + 1):
+            try:
+                return self._fetch_json(request)
+            except _Transient as exc:
+                if attempt == self._attempts:
+                    raise exc.error from exc.__cause__
+                log.warning("SimpleFIN attempt %s failed (%s); retrying in %ss", attempt, exc.error, self._retry_delay)
+                self._sleep(self._retry_delay)
+        raise AssertionError("unreachable")
+
+    def _fetch_json(self, request: urllib.request.Request) -> dict:
         try:
             with self._opener(request, self._timeout) as response:
                 return json.loads(response.read().decode("utf-8"))
@@ -122,6 +159,19 @@ class SimpleFinClient:
                 raise SimpleFinAuthError("Access revoked or credentials invalid.") from exc
             if exc.code == 402:
                 raise SimpleFinPaymentRequired("SimpleFIN Bridge reports payment required.") from exc
-            raise SimpleFinError(f"GET /accounts failed with HTTP {exc.code}.") from exc
+            error = SimpleFinError(f"GET /accounts failed with HTTP {exc.code}.")
+            if exc.code in _TRANSIENT_HTTP:
+                raise _Transient(error) from exc
+            raise error from exc
         except urllib.error.URLError as exc:
-            raise SimpleFinError(f"Network error contacting {self.host}: {exc.reason}") from exc
+            raise _Transient(SimpleFinError(f"Network error contacting {self.host}: {exc.reason}")) from exc
+        except TimeoutError as exc:  # socket read timeouts surface as TimeoutError, not URLError
+            raise _Transient(SimpleFinError(f"Timed out reading from {self.host}.")) from exc
+
+
+class _Transient(Exception):
+    """Internal: wraps a SimpleFinError that is worth retrying."""
+
+    def __init__(self, error: SimpleFinError):
+        super().__init__(str(error))
+        self.error = error

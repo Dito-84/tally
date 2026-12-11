@@ -58,7 +58,7 @@ All thirteen ADRs, the data model, the Well-Architected review, costs and risks:
   SSM parameter.
 - **Encryption** at rest (KMS) and in transit; the S3 bucket policy denies non-TLS requests.
 - **The bank credential is never printed, logged or committed:** read with hidden input, written
-  straight to SSM; the HTTP client refuses redirects so the auth header can't leak to another host.
+  straight to SSM; the HTTP client follows redirects only on the same HTTPS host (max 3 hops), so the auth header can't leak to another host.
 - **Secret scanning:** pre-commit hooks (detect-secrets), gitleaks in CI on every push plus a
   weekly full-history scan, GitHub push protection, and a [secrets audit](docs/security-audit-2026-12-03.md).
 - **Account guardrails:** root MFA with no access keys, multi-region CloudTrail, $5 AWS Budget.
@@ -74,7 +74,7 @@ All thirteen ADRs, the data model, the Well-Architected review, costs and risks:
 
 ## Quality
 
-- **149 tests**: unit, edge-case (pending→posted, refunds, unicode merchants, redirect refusal,
+- **167 tests**: unit, edge-case (pending→posted, refunds, unicode merchants, same-origin redirects,
   midnight boundaries), end-to-end ingest against moto DynamoDB, and dashboard tests with
   Streamlit's AppTest.
 - **CI:** ruff, cfn-lint, tests and gitleaks on every push; Dependabot weekly.

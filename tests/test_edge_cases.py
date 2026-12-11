@@ -17,7 +17,7 @@ from tally.alerts import DigestInput, build_digest, is_cash_account, month_spend
 from tally.categorize import Rule, categorize
 from tally.models import Account, ProviderError, normalize_merchant, parse_account_set
 from tally.recurring import Charge, detect_recurring
-from tally.simplefin import SimpleFinClient, SimpleFinError, _NoRedirect
+from tally.simplefin import SimpleFinClient, SimpleFinError, _SameHostRedirect
 from test_ingest_dynamodb import SETTINGS, _service, repo  # noqa: F401  (fixture re-export)
 
 
@@ -27,12 +27,14 @@ def _acct(name, balance, org="Example Bank"):
 
 # ---------------------------------------------------------------- security
 
-def test_redirects_are_refused_so_credentials_never_follow_them():
-    handler = _NoRedirect()
+def test_redirects_to_another_origin_are_refused_so_credentials_never_follow_them():
+    handler = _SameHostRedirect()
     req = urllib.request.Request("https://bridge.example.org/simplefin/accounts",
                                  headers={"Authorization": "Basic secret"})
-    with pytest.raises(urllib.error.HTTPError):
-        handler.redirect_request(req, io.BytesIO(), 302, "Found", {}, "https://evil.example/steal")
+    for target in ("https://evil.example/steal", "http://bridge.example.org/simplefin/accounts",
+                   "https://bridge.example.org:8443/simplefin/accounts"):
+        with pytest.raises(urllib.error.HTTPError):
+            handler.redirect_request(req, io.BytesIO(), 307, "Temporary Redirect", {}, target)
 
 
 def test_redirect_surfaces_as_simplefin_error():
@@ -40,7 +42,8 @@ def test_redirect_surfaces_as_simplefin_error():
         raise urllib.error.HTTPError(request.full_url, 302, "Redirect refused", {}, None)
 
     with pytest.raises(SimpleFinError):
-        SimpleFinClient("https://u:p@h.example.org/simplefin", opener=opener).get_accounts(0, 1)
+        SimpleFinClient("https://u:p@h.example.org/simplefin", opener=opener,
+                        sleep=lambda _: None).get_accounts(0, 1)
 
 
 def test_provider_error_text_is_sanitized_in_email():

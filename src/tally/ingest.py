@@ -10,7 +10,7 @@ from typing import Any, Protocol
 from zoneinfo import ZoneInfo
 
 from . import metrics
-from .alerts import DigestInput, build_digest, month_spend
+from .alerts import DigestInput, build_digest, low_balance_accounts, month_spend, spendable
 from .bills import format_plan
 from .budgets import OVERALL, budget_statuses, due_alerts, thresholds_up_to
 from .categorize import categorize
@@ -163,6 +163,17 @@ class IngestService:
         sent = {(s.key, s.level) for s in statuses
                 if s.level and self.repo.alert_sent(f"budget{s.level}:{s.key}", budget_period)}
         budget_alerts = due_alerts(statuses, sent)
+
+        # Low balance: report an account when it first drops under the threshold and again only
+        # when its balance changes, not every day it stays low (a $0.04 account isn't news daily).
+        low_now = {a.account_id: a for a in low_balance_accounts(accounts, self.s.low_balance_threshold)}
+        low_seen = self.repo.alert_values("low-balance")
+        low_to_report = [a for aid, a in low_now.items() if low_seen.get(aid) != str(spendable(a))]
+        errored_accounts = {e.account_id for e in errors if e.account_id}
+        for aid in low_seen.keys() - low_now.keys():
+            if aid in {a.account_id for a in accounts} and aid not in errored_accounts:
+                self.repo.clear_alert("low-balance", aid)  # recovered: a future drop alerts again
+
         digest = build_digest(
             DigestInput(
                 month_label=f"{today:%B %Y}",
@@ -175,6 +186,7 @@ class IngestService:
                 accounts=accounts,
                 new_recurring=new_recurring,
                 errors=errors,
+                low_balance_accounts=low_to_report,
             )
         )
         if digest:
@@ -182,6 +194,8 @@ class IngestService:
             for a in budget_alerts:  # marked only after a successful send, so a failed send retries
                 for t in thresholds_up_to(a.threshold):
                     self.repo.mark_alert_sent(f"budget{t}:{a.status.key}", budget_period)
+            for a in low_to_report:
+                self.repo.set_alert_value("low-balance", a.account_id, str(spendable(a)))
 
         # Sunday: the week plan, once per ISO week (after a successful send, so a failure retries).
         plan_sent = False
