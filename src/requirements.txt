@@ -1,2 +1,2 @@
 # boto3 is provided by the Lambda runtime; pin it here only if you need a newer API.
-tzdata>=2024.1
+tzdata>=2026.6
