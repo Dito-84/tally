@@ -44,7 +44,7 @@ business expenses. Tally covers personal accounts only (decided 2026-12-03; see 
 ```mermaid
 flowchart LR
     subgraph AWS["AWS account (us-east-1)"]
-        SCH["EventBridge Scheduler<br/>daily 07:00 America/New_York"] -->|async invoke| ING["Lambda: ingest<br/>Python 3.12 · arm64"]
+        SCH["EventBridge Scheduler<br/>09:17 + 15:17 catch-up, America/New_York"] -->|async invoke| ING["Lambda: ingest<br/>Python 3.12 · arm64"]
         SSM[("SSM Parameter Store<br/>SecureString: SimpleFIN access URL")] -.read.-> ING
         ING -->|1 raw JSON per run| S3[("S3 raw bucket<br/>bronze, versioned")]
         ING -->|idempotent upserts| DDB[("DynamoDB single table<br/>on-demand · PITR")]
@@ -103,9 +103,23 @@ analysis) is a roadmap item, not v1.
 
 ### ADR-04 · Scheduling: EventBridge Scheduler
 Chosen over EventBridge rules because Scheduler supports **time zones natively**
-(`America/New_York`, so 07:00 stays 07:00 across DST) and built-in retry policies. Lambda's
+(`America/New_York`, so the run time stays put across DST) and built-in retry policies. Lambda's
 async retry is capped at 1, and failed events go to an SQS failure queue so a bad day is
 visible and replayable.
+
+**Amended 2026-12-12: run at 09:17, with a 15:17 catch-up.** The original 07:00 run timed
+out reading from SimpleFIN Bridge on Dec 4 and Dec 12, on every attempt, while runs later in
+the day finished in seconds. So:
+- The daily run moved to **09:17**: later in the morning and off the top of the hour, when
+  scheduled jobs everywhere pile up.
+- A **15:17 catch-up** schedule sends `{"catch_up": true}`. The handler checks the last
+  successful sync and does nothing if it was today (local date), so a good morning costs no
+  extra SimpleFIN request and no duplicate emails.
+- Per-attempt timeout raised from 45 s to **120 s**, Lambda timeout from 120 s to **300 s**
+  (worst case 2 × 120 s + 5 s = 245 s). Cost stays negligible at 256 MB.
+- Worst case is 8 SimpleFIN requests a day (2 runs × 2 attempts × 2 with the async retry),
+  well under the roughly 24 a day Bridge says it expects.
+The heartbeat alarm (no success in 24 h) is unchanged and still covers both schedules.
 
 ### ADR-05 · Secrets: SSM Parameter Store SecureString
 | Option | Verdict |

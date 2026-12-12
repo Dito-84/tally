@@ -52,6 +52,15 @@ downgrade and port-change redirects refused; redirect logs free of secrets; retr
 change and recovery; and a **real TLS round trip** in which a local HTTPS server answers 307
 and the client follows it with credentials intact.
 
+## Follow-up, 2026-12-12: timeouts at 07:00
+The first scheduled run after the fix had **no 307s**, so the redirect policy works. It
+failed differently: both in-run attempts and the async retry timed out reading from
+`beta-bridge.simplefin.org` (12:01–12:04 UTC). Dec 4 had the same 07:00 timeouts, while a
+manual run at 12:57 ET on Dec 11 finished in seconds. Fix (ADR-04 amendment): the daily run
+moved to 09:17, a 15:17 catch-up runs only if today hasn't synced, the per-attempt timeout
+went from 45 s to 120 s and the Lambda timeout from 120 s to 300 s. No data was lost: the
+10-day overlap window refetches the missed days on the next success.
+
 ## Lessons
 - A security control needs a test against the provider's real behaviour, not only against
   the attack. The F-02 test proved "cross-host redirect refused" but nothing proved "the
