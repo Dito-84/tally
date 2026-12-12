@@ -88,6 +88,18 @@ def _months_back(today: date, n: int) -> list[str]:
     return months
 
 
+def synced_today(last_success_ts: int | None, now: datetime, timezone: str) -> bool:
+    """True if the last successful sync happened on today's local date.
+
+    The 15:17 catch-up schedule uses this to skip the SimpleFIN call when the morning run
+    already worked: Bridge data refreshes about once a day, and it allows ~24 requests a day.
+    """
+    if last_success_ts is None:
+        return False
+    tz = ZoneInfo(timezone)
+    return datetime.fromtimestamp(last_success_ts, tz).date() == now.astimezone(tz).date()
+
+
 class IngestService:
     def __init__(self, settings: Settings, provider: Provider, repo: Repository,
                  raw_store: RawStore, notifier: Notifier):

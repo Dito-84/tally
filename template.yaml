@@ -41,7 +41,8 @@ Globals:
     Runtime: python3.12
     Architectures: [arm64]
     MemorySize: 256
-    Timeout: 120
+    # Worst case per invocation: 2 SimpleFIN attempts x 120 s + 5 s back-off = 245 s (see simplefin.py).
+    Timeout: 300
 
 Resources:
   # ---------------------------------------------------------------- storage
@@ -202,10 +203,24 @@ Resources:
           Type: ScheduleV2
           Properties:
             Name: !Sub "${AWS::StackName}-daily"
-            Description: Daily sync; SimpleFIN refreshes bank data once every 24h.
-            ScheduleExpression: cron(0 7 * * ? *)
+            # 09:17, off the top of the hour: the 07:00 runs timed out on SimpleFIN Bridge on
+            # Dec 4 and Dec 12 while midday runs finished in seconds (ADR-04, incident 2026-12-11).
+            Description: Daily sync; SimpleFIN refreshes bank data about once every 24h.
+            ScheduleExpression: cron(17 9 * * ? *)
             ScheduleExpressionTimezone: !Ref LocalTimezone
             FlexibleTimeWindow: { Mode: "OFF" }
+            RetryPolicy:
+              MaximumRetryAttempts: 2
+              MaximumEventAgeInSeconds: 3600
+        CatchUp:
+          Type: ScheduleV2
+          Properties:
+            Name: !Sub "${AWS::StackName}-catch-up"
+            Description: Second try at 15:17; does nothing if today's sync already succeeded.
+            ScheduleExpression: cron(17 15 * * ? *)
+            ScheduleExpressionTimezone: !Ref LocalTimezone
+            FlexibleTimeWindow: { Mode: "OFF" }
+            Input: '{"catch_up": true}'
             RetryPolicy:
               MaximumRetryAttempts: 2
               MaximumEventAgeInSeconds: 3600

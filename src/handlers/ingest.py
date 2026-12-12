@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import logging
 import os
+from datetime import UTC, datetime
 
 import boto3
 
 from tally.config import Settings
-from tally.ingest import IngestService
+from tally.ingest import IngestService, synced_today
 from tally.repository import Repository
 from tally.simplefin import SimpleFinClient
 
@@ -47,6 +48,11 @@ class SnsNotifier:
 
 
 def handler(event, context):
+    if isinstance(event, dict) and event.get("catch_up"):
+        state = Repository(_table).get_sync_state()
+        if synced_today(state.last_success_ts, datetime.now(UTC), _SETTINGS.timezone):
+            logging.info("catch-up run: today's sync already succeeded; nothing to do")
+            return {"skipped": "already synced today"}
     try:
         service = IngestService(
             settings=_SETTINGS,

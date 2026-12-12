@@ -21,7 +21,7 @@ Framework.
 ```mermaid
 flowchart LR
     subgraph AWS["AWS account (us-east-1)"]
-        SCH["EventBridge Scheduler<br/>daily 07:00 ET"] -->|async invoke| ING["Lambda: ingest<br/>Python 3.12 · arm64"]
+        SCH["EventBridge Scheduler<br/>daily 09:17 ET + 15:17 catch-up"] -->|async invoke| ING["Lambda: ingest<br/>Python 3.12 · arm64"]
         SSM[("SSM SecureString<br/>bank-feed credential")] -.read.-> ING
         ING -->|raw JSON, every run| S3[("S3 raw zone<br/>versioned · SSE-KMS")]
         ING -->|idempotent upserts| DDB[("DynamoDB single table<br/>on-demand · PITR · KMS")]
@@ -132,7 +132,7 @@ the first sync succeeds; this is expected.
 
 **5. First sync and dashboard**
 ```bash
-make invoke                       # sync now instead of waiting for 07:00 ET
+make invoke                       # sync now instead of waiting for 09:17 ET
 make dashboard                    # http://127.0.0.1:8501
 ```
 

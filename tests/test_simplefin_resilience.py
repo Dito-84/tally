@@ -7,6 +7,8 @@ failures get one retry inside the run.
 import http.server
 import io
 import json
+import pathlib
+import re
 import ssl
 import threading
 import urllib.error
@@ -20,6 +22,8 @@ from tally.simplefin import (
     SimpleFinError,
     _SameHostRedirect,
 )
+
+LAMBDA_TIMEOUT = 300  # template.yaml Globals.Function.Timeout
 
 
 class FakeResponse(io.BytesIO):
@@ -117,7 +121,14 @@ def test_permanent_errors_are_not_retried(code, exc):
 
 def test_worst_case_time_fits_inside_lambda_timeout():
     c = SimpleFinClient("https://u:p@h.example.org/simplefin")
-    assert c._attempts * c._timeout + c._retry_delay < 120
+    worst = c._attempts * c._timeout + c._retry_delay
+    assert worst < LAMBDA_TIMEOUT - 30  # leave room for DynamoDB writes and the digest
+    assert c._timeout >= 120  # SimpleFIN can take well over a minute when busy (2026-12-12)
+
+
+def test_lambda_timeout_matches_template():
+    text = (pathlib.Path(__file__).parents[1] / "template.yaml").read_text()
+    assert re.search(rf"^    Timeout: {LAMBDA_TIMEOUT}$", text, re.M)
 
 
 # ---------------------------------------------------------------- real urllib round trip

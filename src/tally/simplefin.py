@@ -101,7 +101,7 @@ def claim_access_url(setup_token: str, opener: Opener = _default_opener, timeout
 
 
 class SimpleFinClient:
-    def __init__(self, access_url: str, opener: Opener = _default_opener, timeout: float = 45,
+    def __init__(self, access_url: str, opener: Opener = _default_opener, timeout: float = 120,
                  attempts: int = 2, retry_delay: float = 5, sleep: Callable[[float], None] = time.sleep):
         parts = urllib.parse.urlsplit(access_url)
         if parts.scheme != "https":
@@ -116,7 +116,7 @@ class SimpleFinClient:
         token = base64.b64encode(f"{user}:{password}".encode()).decode()
         self._auth_header = f"Basic {token}"
         self._opener = opener
-        self._timeout = timeout  # per attempt; 2 x 45 s + 5 s stays inside the 120 s Lambda timeout
+        self._timeout = timeout  # per attempt; 2 x 120 s + 5 s = 245 s stays inside the 300 s Lambda timeout
         self._attempts = max(1, attempts)
         self._retry_delay = retry_delay
         self._sleep = sleep
